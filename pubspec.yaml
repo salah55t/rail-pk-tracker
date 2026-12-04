@@ -16,11 +16,9 @@ dependencies:
   # State management
   flutter_riverpod: ^2.6.1
 
-  # Positioning
+  # Positioning (geolocator's own location foreground service keeps fixes
+  # flowing while the screen is off — no separate background-service plugin)
   geolocator: ^13.0.4
-
-  # Foreground service (position sampling while screen is off)
-  flutter_background_service: ^5.1.0
 
   # Sync / persistence
   http: ^1.2.2

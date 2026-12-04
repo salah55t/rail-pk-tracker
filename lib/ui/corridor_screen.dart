@@ -32,11 +32,13 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
       MethodChannel('dz.railpk.rail_pk_tracker/permissions');
 
   /// Ask Android 13+ for the POST_NOTIFICATIONS permission so the tracking
-  /// notification is visible. Never throws; returns true when granted or not
-  /// needed (older Android versions).
+  /// notification is visible. Never throws or hangs; returns true when granted
+  /// or not needed (older Android versions).
   Future<bool> _requestNotificationPermission() async {
     try {
-      final r = await _permChannel.invokeMethod<bool>('requestNotifications');
+      final r = await _permChannel
+          .invokeMethod<bool>('requestNotifications')
+          .timeout(const Duration(seconds: 8), onTimeout: () => true);
       return r ?? true;
     } catch (_) {
       return true; // never block tracking on this
@@ -95,11 +97,11 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
 
   Future<void> _toggleTracking() async {
     if (_starting) return;
-    final runner = ref.read(backgroundRunnerProvider);
+    final controller = ref.read(trackingControllerProvider);
     final l = AppLocalizations.of(context)!;
     if (_tracking) {
       try {
-        await runner.stop();
+        await controller.stop();
       } catch (_) {}
       if (mounted) setState(() => _tracking = false);
       return;
@@ -116,16 +118,18 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
       }
       // Android 13+: the FGS notification needs POST_NOTIFICATIONS granted.
       await _requestNotificationPermission();
-      // Start the service; any plugin/OS failure surfaces as a message
-      // instead of a crash.
-      final err = await runner.configureAndStart();
+      // Start the engine (main isolate + geolocator's own location FGS); any
+      // plugin/OS failure surfaces as a message instead of a crash.
+      final err = await controller.start();
       if (!mounted) return;
       if (err == null) {
         setState(() => _tracking = true);
       } else {
         setState(() => _tracking = false);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(l.startFailed(err)),
+            content: Text(err == 'permission_denied'
+                ? l.permissionNeeded
+                : l.startFailed(err)),
             backgroundColor: CorridorPainter.neonRed));
       }
     } catch (e) {

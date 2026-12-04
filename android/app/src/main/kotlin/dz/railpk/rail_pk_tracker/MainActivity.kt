@@ -12,6 +12,29 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var pendingNotifResult: MethodChannel.Result? = null
 
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        installCrashLogger()
+    }
+
+    /// Persist the stack trace of any uncaught Java/native exception to a
+    /// shareable file so a device-side crash can be diagnosed without adb.
+    /// The default handler is still invoked so the OS behaves normally.
+    private fun installCrashLogger() {
+        val dir = getExternalFilesDir(null) ?: return
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                java.io.File(dir, "crash_log.txt").writeText(
+                    "=== ${System.currentTimeMillis()} thread=${thread.name}\n" +
+                        android.util.Log.getStackTraceString(throwable) + "\n"
+                )
+            } catch (_: Exception) {
+            }
+            previous?.uncaughtException(thread, throwable)
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(

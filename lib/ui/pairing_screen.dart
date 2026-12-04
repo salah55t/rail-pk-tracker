@@ -95,7 +95,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         pairingCode: () => code,
         pairingExpiresAtMs: now + 12 * 3600 * 1000,
       ));
-      await ref.read(backgroundRunnerProvider).notifySettingsChanged();
+      await ref.read(trackingControllerProvider).notifySettingsChanged();
       setState(() {
         _busy = false;
         _expiresAt = now + 12 * 3600 * 1000;

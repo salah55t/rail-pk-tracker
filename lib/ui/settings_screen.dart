@@ -39,7 +39,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref.read(settingsServiceProvider).update(
           current.copyWith(pkOffsetM: offset),
         );
-    await ref.read(backgroundRunnerProvider).notifySettingsChanged();
+    await ref.read(trackingControllerProvider).notifySettingsChanged();
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -76,7 +76,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onSelectionChanged: (sel) async {
               await settingsSvc
                   .update(current.copyWith(broadcastIntervalSec: sel.first));
-              await ref.read(backgroundRunnerProvider).notifySettingsChanged();
+              await ref.read(trackingControllerProvider).notifySettingsChanged();
             },
           ),
           const SizedBox(height: 8),

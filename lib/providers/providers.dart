@@ -1,10 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/corridor.dart';
-import '../services/background_runner.dart';
 import '../services/settings_service.dart';
+import '../services/tracking_controller.dart';
 
-/// Riverpod wiring for the UI isolate.
+/// Riverpod wiring for the main isolate (tracking runs here too — no
+/// background-service isolate since the crash fix).
 final settingsServiceProvider =
     ChangeNotifierProvider<SettingsService>((ref) => SettingsService());
 
@@ -18,11 +19,11 @@ final corridorProvider = FutureProvider<CorridorData>((ref) async {
   return CorridorData.loadFromAssets();
 });
 
-final backgroundRunnerProvider =
-    Provider<BackgroundRunner>((ref) => BackgroundRunner());
+final trackingControllerProvider =
+    Provider<TrackingController>((ref) => TrackingController());
 
-/// Live snap state pushed by the background service isolate.
+/// Live snap state pushed by the tracking engine.
 final snapStateProvider = StreamProvider<Map<String, dynamic>>((ref) {
-  final runner = ref.watch(backgroundRunnerProvider);
-  return runner.snapState();
+  final controller = ref.watch(trackingControllerProvider);
+  return controller.state();
 });
