@@ -55,7 +55,7 @@ class CorridorProjection {
   );
 
   Offset _rawProj(double lat, double lon) => Offset(
-      (lon - _originLonLat.x) * _kx, -(lat - _originLonLat.y) * _ky);
+      (lon - _originLonLat.dx) * _kx, -(lat - _originLonLat.dy) * _ky);
 
   Offset posOfLatLng(double lat, double lon) {
     final raw = _rawProj(lat, lon);
@@ -108,7 +108,9 @@ class CorridorProjection {
     final origin = Offset(corridor.coords.first[1], corridor.coords.first[0]);
 
     Offset rawProj(double lat, double lon) =>
-        Offset((lon - origin.x) * kx, -(lat - origin.y) * ky);
+        Offset((lon - origin.dx) * kx, -(lat - origin.dy) * ky);
+
+    Rect expandPt(Rect r, Offset p) => r.expandToInclude(Rect.fromPoints(p, p));
 
     final rawLine =
         corridor.coords.map((c) => rawProj(c[0], c[1])).toList();
@@ -117,14 +119,14 @@ class CorridorProjection {
 
     Rect bbox = Rect.fromPoints(rawLine.first, rawLine.first);
     for (final p in rawLine) {
-      bbox = bbox.expandToInclude(p);
+      bbox = expandPt(bbox, p);
     }
     for (final p in rawStations) {
-      bbox = bbox.expandToInclude(p);
+      bbox = expandPt(bbox, p);
     }
     for (final t in trains) {
       if (t.rawLat != null && t.rawLon != null) {
-        bbox = bbox.expandToInclude(rawProj(t.rawLat!, t.rawLon!));
+        bbox = expandPt(bbox, rawProj(t.rawLat!, t.rawLon!));
       }
     }
 
