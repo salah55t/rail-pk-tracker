@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 /// Main screen: full-line neon corridor view on a black background with the
 /// live train as a red dot, station names along the line, and a dark HUD
 /// showing PK, speed and the ETA to the next station. Position/broadcast

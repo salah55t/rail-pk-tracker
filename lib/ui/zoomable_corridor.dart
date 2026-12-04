@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 /// Reusable zoomable corridor canvas shared by the main screen and the
 /// watch screen. Wraps [CorridorPainter] in an InteractiveViewer and feeds
 /// the live zoom factor back to the painter as `viewScale`, so the painter

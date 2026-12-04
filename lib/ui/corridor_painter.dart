@@ -184,8 +184,6 @@ class CorridorProjection {
     final chosenLine = useRotated ? rotLine : rawLine;
     final chosenStations =
         useRotated ? rawStations.map(rotate).toList() : rawStations;
-    final chosenTrains =
-        useRotated ? rawTrains.map(rotate).toList() : rawTrains;
     final chosenBbox = useRotated ? rotBbox : bbox;
     final sClampedRaw = useRotated ? rotScale : plainScale;
     final sClamped =

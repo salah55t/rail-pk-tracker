@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -91,7 +93,7 @@ void main() {
       final proj = CorridorProjection.build(
           c, const Size(400, 900), 46, const []);
       final st = c.stations.first; // Réghaïa sits at PK 0
-      final raw = proj.posOfLatLng(st.lat, st.lon)!;
+      final raw = proj.posOfLatLng(st.lat, st.lon);
       final snapped = proj.posOfPk(c, 0)!;
       expect((raw - snapped).distance, lessThan(10.0));
     });
