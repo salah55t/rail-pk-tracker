@@ -4,6 +4,13 @@
 /// a black canvas, the Réghaïa → Tadjenant corridor drawn as a glowing
 /// neon-green rail line, station ticks with names along the line, and a
 /// red train dot (plus a faint raw-GPS halo). No tiles, no network.
+///
+/// Zoom-aware rendering: [CorridorPainter.viewScale] is the current
+/// InteractiveViewer zoom. Geometry is drawn in world units (the rail line
+/// thickens as you zoom in), while text, dots and ticks are drawn at
+/// 1/viewScale so they keep a CONSTANT size on screen. Station labels are
+/// placed greedily with collision culling: as you zoom in, points spread
+/// apart and more labels fit — crowded labels can never overlap.
 library;
 
 import 'dart:math' as math;
@@ -32,11 +39,17 @@ class TrainDot {
 /// Projects the corridor onto the canvas: equirectangular meters, fit to the
 /// available rect with padding. Deterministic and fully offline. Also maps
 /// any PK or lat/lon back into canvas space with the same fit.
+///
+/// Strip orientation: when [rotateToFit] is true and rotating the corridor
+/// by 90° yields a larger fit scale (portrait phone vs a wide line), the
+/// projection rotates so the line runs down the screen — start at the top,
+/// end at the bottom, PK increasing downward.
 class CorridorProjection {
   final List<Offset> line;
   final List<Offset> stations;
   final double scale;
   final Size size;
+  final bool rotated;
 
   final double _kx;
   final double _ky;
@@ -54,10 +67,16 @@ class CorridorProjection {
     this._ky,
     this._originLonLat,
     this._bbox,
+    this.rotated,
   );
 
-  Offset _rawProj(double lat, double lon) => Offset(
-      (lon - _originLonLat.dx) * _kx, -(lat - _originLonLat.dy) * _ky);
+  Offset _rotate(Offset p) => Offset(-p.dy, p.dx);
+
+  Offset _rawProj(double lat, double lon) {
+    final raw = Offset(
+        (lon - _originLonLat.dx) * _kx, -(lat - _originLonLat.dy) * _ky);
+    return rotated ? _rotate(raw) : raw;
+  }
 
   Offset posOfLatLng(double lat, double lon) {
     final raw = _rawProj(lat, lon);
@@ -92,13 +111,15 @@ class CorridorProjection {
     CorridorData corridor,
     Size size,
     double padding,
-    List<TrainDot> trains,
-  ) {
+    List<TrainDot> trains, {
+    bool rotateToFit = true,
+  }) {
     if (corridor.coords.length < 2) {
       return CorridorProjection._(const [], const [], 1, size, 1, 1,
           Offset(corridor.coords.isEmpty ? 0 : corridor.coords.first[1],
               corridor.coords.isEmpty ? 0 : corridor.coords.first[0]),
-          Rect.zero);
+          Rect.zero,
+          false);
     }
     var meanLat = 0.0;
     for (final c in corridor.coords) {
@@ -112,58 +133,101 @@ class CorridorProjection {
     Offset rawProj(double lat, double lon) =>
         Offset((lon - origin.dx) * kx, -(lat - origin.dy) * ky);
 
-    Rect expandPt(Rect r, Offset p) => r.expandToInclude(Rect.fromPoints(p, p));
+    Offset rotate(Offset p) => Offset(-p.dy, p.dx);
 
     final rawLine =
         corridor.coords.map((c) => rawProj(c[0], c[1])).toList();
     final rawStations =
         corridor.stations.map((s) => rawProj(s.lat, s.lon)).toList();
-
-    Rect bbox = Rect.fromPoints(rawLine.first, rawLine.first);
-    for (final p in rawLine) {
-      bbox = expandPt(bbox, p);
-    }
-    for (final p in rawStations) {
-      bbox = expandPt(bbox, p);
-    }
+    final rawTrains = <Offset>[];
     for (final t in trains) {
       if (t.rawLat != null && t.rawLon != null) {
-        bbox = expandPt(bbox, rawProj(t.rawLat!, t.rawLon!));
+        rawTrains.add(rawProj(t.rawLat!, t.rawLon!));
       }
     }
 
-    final w = size.width - 2 * padding;
-    final h = size.height - 2 * padding;
-    final s = (bbox.width > 0 && bbox.height > 0)
-        ? math.min(w / bbox.width, h / bbox.height)
-        : 1.0;
-    final sClamped = s.isFinite && s > 0 ? s : 1.0;
-
-    Offset toCanvas(Offset p) {
-      final cx = (size.width - bbox.width * sClamped) / 2 - bbox.left * sClamped;
-      final cy = (size.height - bbox.height * sClamped) / 2 - bbox.top * sClamped;
-      return Offset(p.dx * sClamped + cx, p.dy * sClamped + cy);
+    // Every point that must be visible (line + stations + raw GPS fixes),
+    // in the SAME coordinate space as the line.
+    Rect bboxOf(List<Offset> pts) {
+      var b = Rect.fromPoints(pts.first, pts.first);
+      for (final p in pts) {
+        b = b.expandToInclude(Rect.fromPoints(p, p));
+      }
+      return b;
     }
 
+    final w = math.max(1.0, size.width - 2 * padding);
+    final h = math.max(1.0, size.height - 2 * padding);
+
+    double fitScale(Rect b) =>
+        (b.width > 0 && b.height > 0)
+            ? math.min(w / b.width, h / b.height)
+            : 1.0;
+
+    final plainPts = <Offset>[...rawStations, ...rawTrains, ...rawLine];
+    final bbox = bboxOf(plainPts);
+    final plainScale = fitScale(bbox);
+
+    // Strip orientation: rotate 90° only when that yields a bigger fit
+    // (portrait viewport with a wide line). East→down: start at the top,
+    // PK increasing downward.
+    final rotLine = rawLine.map(rotate).toList();
+    final rotPts = <Offset>[
+      ...rawStations.map(rotate),
+      ...rawTrains.map(rotate),
+      ...rotLine,
+    ];
+    final rotBbox = bboxOf(rotPts);
+    final rotScale = fitScale(rotBbox);
+    final useRotated = rotateToFit && rotScale > plainScale;
+
+    final chosenLine = useRotated ? rotLine : rawLine;
+    final chosenStations =
+        useRotated ? rawStations.map(rotate).toList() : rawStations;
+    final chosenTrains =
+        useRotated ? rawTrains.map(rotate).toList() : rawTrains;
+    final chosenBbox = useRotated ? rotBbox : bbox;
+    final sClampedRaw = useRotated ? rotScale : plainScale;
+    final sClamped =
+        sClampedRaw.isFinite && sClampedRaw > 0 ? sClampedRaw : 1.0;
+
+    final cx = (size.width - chosenBbox.width * sClamped) / 2 -
+        chosenBbox.left * sClamped;
+    final cy = (size.height - chosenBbox.height * sClamped) / 2 -
+        chosenBbox.top * sClamped;
+    Offset toCanvas(Offset p) =>
+        Offset(p.dx * sClamped + cx, p.dy * sClamped + cy);
+
     return CorridorProjection._(
-      rawLine.map(toCanvas).toList(growable: false),
-      rawStations.map(toCanvas).toList(growable: false),
+      chosenLine.map(toCanvas).toList(growable: false),
+      chosenStations.map(toCanvas).toList(growable: false),
       sClamped,
       size,
       kx,
       ky,
       origin,
-      bbox,
+      chosenBbox,
+      useRotated,
     );
   }
 }
 
 /// Paints: black background → neon glow rail line → PK ticks → station
-/// ticks + names → raw GPS halo → red train dot with glow → PK label.
+/// ticks + names (collision-culled) → raw GPS halo → red train dot with
+/// glow → PK label. All UI chrome is sized in screen pixels via [viewScale].
 class CorridorPainter extends CustomPainter {
   final CorridorData corridor;
   final List<TrainDot> trains;
   final String Function(Station) stationLabel;
+
+  /// Current InteractiveViewer zoom (1.0 = full-line fit view). Text, dots
+  /// and ticks are drawn at 1/viewScale so they keep a constant on-screen
+  /// size while the geometry spreads apart when zooming.
+  final double viewScale;
+
+  /// Allow the 90° strip rotation when it yields a bigger fit.
+  final bool rotateToFit;
+
   final double labelFontSize;
   final bool showStationNames;
   final bool showPkTicks;
@@ -172,7 +236,9 @@ class CorridorPainter extends CustomPainter {
     required this.corridor,
     required this.trains,
     required this.stationLabel,
-    this.labelFontSize = 9,
+    this.viewScale = 1.0,
+    this.rotateToFit = true,
+    this.labelFontSize = 10,
     this.showStationNames = true,
     this.showPkTicks = true,
   });
@@ -185,7 +251,8 @@ class CorridorPainter extends CustomPainter {
     canvas.drawRect(Offset.zero & size, Paint()..color = Colors.black);
     if (corridor.coords.length < 2) return;
 
-    final proj = CorridorProjection.build(corridor, size, 46, trains);
+    final proj = CorridorProjection.build(corridor, size, 46, trains,
+        rotateToFit: rotateToFit);
     if (proj.line.length < 2) return;
 
     _paintRail(canvas, proj);
@@ -229,75 +296,130 @@ class CorridorPainter extends CustomPainter {
   }
 
   void _paintPkTicks(Canvas canvas, CorridorProjection proj, CorridorData c) {
-    for (var km = 0; km <= c.lengthM / 1000; km += 50) {
+    final vs = viewScale.clamp(1.0, 32.0).toDouble();
+    // Pick a tick step so ticks stay readable on screen: at least ~110 px
+    // apart after zoom (world scale × zoom).
+    final pxPerKm = proj.scale * 1000 * vs;
+    const steps = [50, 25, 10, 5];
+    var step = 50;
+    for (final s in steps) {
+      if (s * pxPerKm >= 110) {
+        step = s;
+        break;
+      }
+    }
+    final tickLen = 7.0 / vs;
+    for (var km = 0; km * 1000 <= c.lengthM; km += step) {
       final p = proj.posOfPk(c, km * 1000.0);
       if (p == null) continue;
       canvas.drawLine(
           p,
-          p.translate(0, -7),
+          p.translate(0, -tickLen),
           Paint()
             ..color = neonGreen.withValues(alpha: 0.55)
-            ..strokeWidth = 1.4);
+            ..strokeWidth = 1.4 / vs);
       final tp = TextPainter(
         text: TextSpan(
             text: '$km',
             style: TextStyle(
-                fontSize: 8,
+                fontSize: 8 / vs,
                 color: Colors.green.shade200.withValues(alpha: 0.8),
                 fontFamily: 'monospace')),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, p.translate(-tp.width / 2, -10 - tp.height));
+      tp.paint(canvas, p.translate(-tp.width / 2, -tickLen - 3.0 / vs - tp.height));
     }
   }
 
   void _paintStations(Canvas canvas, CorridorProjection proj) {
+    final vs = viewScale.clamp(1.0, 32.0).toDouble();
     final n = math.min(corridor.stations.length, proj.stations.length);
+    // Greedy collision culling: place labels in PK order, trying a few
+    // offsets per station; skip the text (keep the dot) when nothing fits.
+    // Zooming spreads the geometry apart while labels stay constant-size,
+    // so more labels appear naturally as you zoom in.
+    final placed = <Rect>[];
+    final dotR = 3.0 / vs;
+    final ringR = 6.2 / vs;
+    final d1 = 15.0 / vs;
+    final d2 = 31.0 / vs;
+
     for (var i = 0; i < n; i++) {
       final s = corridor.stations[i];
       final p = proj.stations[i];
 
       canvas.drawCircle(
-          p, 3.0, Paint()..color = Colors.white.withValues(alpha: 0.9));
+          p, dotR, Paint()..color = Colors.white.withValues(alpha: 0.9));
       canvas.drawCircle(
           p,
-          6.2,
+          ringR,
           Paint()
             ..color = neonGreen.withValues(alpha: 0.4)
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2);
-
-      // label: alternate above/below in 4 tiers to reduce collisions
-      final tier = i % 4;
-      final above = tier == 0 || tier == 2;
-      final dy = (tier == 0 || tier == 1) ? 16.0 : 33.0;
+            ..strokeWidth = 1.2 / vs);
 
       final tp = TextPainter(
         text: TextSpan(
             text: stationLabel(s),
             style: TextStyle(
-                fontSize: labelFontSize,
+                fontSize: labelFontSize / vs,
                 color: Colors.white.withValues(alpha: 0.92))),
         textDirection: TextDirection.ltr,
         maxLines: 1,
-      )..layout(maxWidth: 120);
+      )..layout(maxWidth: 140 / vs);
 
-      final dx =
-          (p.dx - tp.width / 2).clamp(2.0, math.max(2.0, proj.size.width - tp.width - 2)).toDouble();
-      final ty = above ? p.dy - dy - tp.height : p.dy + dy - tp.height / 2;
+      final dx = (p.dx - tp.width / 2)
+          .clamp(2.0, math.max(2.0, proj.size.width - tp.width - 2))
+          .toDouble();
+
+      // Candidate offsets: primary side alternates by index so labels
+      // balance along the line; each side gets a near and a far distance.
+      final candidates = i.isEven
+          ? [d1, -d1, d2, -d2]
+          : [-d1, d1, -d2, d2];
+
+      Rect? chosen;
+      double? chosenTop;
+      double? leaderEndDy;
+      for (final d in candidates) {
+        final above = d > 0;
+        final dist = d.abs();
+        final top = above ? p.dy - dist - tp.height : p.dy + dist - tp.height / 2;
+        final rect = Rect.fromLTWH(dx - 2, top - 2, tp.width + 4, tp.height + 4);
+        // Keep the label on the canvas and clear of every placed label.
+        if (rect.top < 1 || rect.bottom > proj.size.height - 1) continue;
+        var collides = false;
+        for (final q in placed) {
+          if (q.overlaps(rect)) {
+            collides = true;
+            break;
+          }
+        }
+        if (collides) continue;
+        chosen = rect;
+        chosenTop = top;
+        leaderEndDy = above ? p.dy - dist + 2 / vs : p.dy + dist - 2 / vs;
+        break;
+      }
+
+      if (chosen == null || chosenTop == null || leaderEndDy == null) {
+        continue; // too crowded at this zoom — dot only
+      }
+      placed.add(chosen);
       canvas.drawLine(
         p,
-        Offset(p.dx, above ? p.dy - dy + 2 : p.dy + dy - 2),
+        Offset(p.dx, leaderEndDy),
         Paint()
           ..color = Colors.white.withValues(alpha: 0.35)
-          ..strokeWidth = 0.8,
+          ..strokeWidth = 0.8 / vs,
       );
-      tp.paint(canvas, Offset(dx, ty));
+      tp.paint(canvas, Offset(dx, chosenTop));
     }
   }
 
   void _paintTrains(
       Canvas canvas, CorridorProjection proj, CorridorData c) {
+    final vs = viewScale.clamp(1.0, 32.0).toDouble();
     for (final t in trains) {
       final snapped = proj.posOfPk(c, t.pkM);
       if (snapped == null) continue;
@@ -305,7 +427,9 @@ class CorridorPainter extends CustomPainter {
       if (t.rawLat != null && t.rawLon != null) {
         final rawP = proj.posOfLatLng(t.rawLat!, t.rawLon!);
         final acc = (t.accuracyM ?? 0).clamp(0, 400).toDouble();
-        // px-per-meter is proj.scale (projection space is meters)
+        // px-per-meter is proj.scale (projection space is meters); the halo
+        // radius is geographic (real accuracy circle), the stroke stays
+        // constant on screen.
         final r = (acc * proj.scale).clamp(4.0, 40.0).toDouble();
         canvas.drawCircle(
             rawP,
@@ -313,36 +437,36 @@ class CorridorPainter extends CustomPainter {
             Paint()
               ..color = const Color(0xFF2196F3).withValues(alpha: 0.25)
               ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.4);
+              ..strokeWidth = 1.4 / vs);
       }
 
       canvas.drawCircle(
           snapped,
-          16,
+          16 / vs,
           Paint()
             ..color = neonRed.withValues(alpha: 0.35)
-            ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 10));
-      canvas.drawCircle(snapped, 7, Paint()..color = neonRed);
+            ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, 10 / vs));
+      canvas.drawCircle(snapped, 7 / vs, Paint()..color = neonRed);
       canvas.drawCircle(
           snapped,
-          7,
+          7 / vs,
           Paint()
             ..color = Colors.white.withValues(alpha: 0.9)
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6);
+            ..strokeWidth = 1.6 / vs);
 
       if (t.label.isNotEmpty) {
         final tp = TextPainter(
           text: TextSpan(
               text: t.label,
-              style: const TextStyle(
-                  fontSize: 12,
+              style: TextStyle(
+                  fontSize: 12 / vs,
                   color: neonRed,
                   fontFamily: 'monospace',
                   fontWeight: FontWeight.bold)),
           textDirection: TextDirection.ltr,
         )..layout();
-        tp.paint(canvas, snapped.translate(-tp.width / 2, -tp.height - 18));
+        tp.paint(canvas, snapped.translate(-tp.width / 2, -tp.height - 18 / vs));
       }
     }
   }
@@ -359,6 +483,8 @@ class CorridorPainter extends CustomPainter {
       }
     }
     return old.corridor != corridor ||
+        old.viewScale != viewScale ||
+        old.rotateToFit != rotateToFit ||
         old.labelFontSize != labelFontSize ||
         old.showStationNames != showStationNames ||
         old.showPkTicks != showPkTicks;

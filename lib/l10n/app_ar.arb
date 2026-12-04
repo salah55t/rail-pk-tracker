@@ -72,5 +72,7 @@
   "clearLog": "مسح السجل",
   "copyLog": "نسخ",
   "logEmpty": "السجل فارغ — لا توجد أخطاء مسجّلة.",
-  "copiedToClipboard": "تم النسخ إلى الحافظة."
+  "copiedToClipboard": "تم النسخ إلى الحافظة.",
+  "viewStrip": "عرض شريطي على طول السكة",
+  "viewNorthUp": "عرض بالشمال للأعلى"
 }

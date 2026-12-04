@@ -205,4 +205,10 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get copiedToClipboard => 'تم النسخ إلى الحافظة.';
+
+  @override
+  String get viewStrip => 'عرض شريطي على طول السكة';
+
+  @override
+  String get viewNorthUp => 'عرض بالشمال للأعلى';
 }

@@ -72,5 +72,7 @@
   "clearLog": "Clear log",
   "copyLog": "Copy",
   "logEmpty": "Log is empty — no errors recorded.",
-  "copiedToClipboard": "Copied to clipboard."
+  "copiedToClipboard": "Copied to clipboard.",
+  "viewStrip": "Strip view along the line",
+  "viewNorthUp": "North-up view"
 }

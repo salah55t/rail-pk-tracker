@@ -114,5 +114,7 @@
   "clearLog": "Effacer le journal",
   "copyLog": "Copier",
   "logEmpty": "Journal vide — aucune erreur enregistrée.",
-  "copiedToClipboard": "Copié dans le presse-papiers."
+  "copiedToClipboard": "Copié dans le presse-papiers.",
+  "viewStrip": "Vue bande le long de la ligne",
+  "viewNorthUp": "Vue nord vers le haut"
 }

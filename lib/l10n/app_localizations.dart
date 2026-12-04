@@ -455,6 +455,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copied to clipboard.'**
   String get copiedToClipboard;
+
+  /// No description provided for @viewStrip.
+  ///
+  /// In en, this message translates to:
+  /// **'Strip view along the line'**
+  String get viewStrip;
+
+  /// No description provided for @viewNorthUp.
+  ///
+  /// In en, this message translates to:
+  /// **'North-up view'**
+  String get viewNorthUp;
 }
 
 class _AppLocalizationsDelegate

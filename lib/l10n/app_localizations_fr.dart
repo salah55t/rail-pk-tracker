@@ -205,4 +205,10 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get copiedToClipboard => 'Copié dans le presse-papiers.';
+
+  @override
+  String get viewStrip => 'Vue bande le long de la ligne';
+
+  @override
+  String get viewNorthUp => 'Vue nord vers le haut';
 }

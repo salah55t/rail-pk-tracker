@@ -16,6 +16,7 @@ import '../services/settings_service.dart';
 import 'corridor_painter.dart';
 import 'pairing_screen.dart';
 import 'settings_screen.dart';
+import 'zoomable_corridor.dart';
 
 class CorridorScreen extends ConsumerStatefulWidget {
   const CorridorScreen({super.key});
@@ -27,6 +28,11 @@ class CorridorScreen extends ConsumerStatefulWidget {
 class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   bool _tracking = false;
   bool _starting = false;
+
+  /// Strip view: auto-rotate the corridor along the screen's long axis so
+  /// the 334 km line fills the screen and PK increases downward. Toggleable
+  /// from the app bar; false gives the classic north-up view.
+  bool _stripView = true;
 
   static const _permChannel =
       MethodChannel('dz.railpk.rail_pk_tracker/permissions');
@@ -210,6 +216,14 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
                 fontWeight: FontWeight.bold)),
         actions: [
           IconButton(
+            icon: Icon(Icons.screen_rotation,
+                color: _stripView
+                    ? CorridorPainter.neonGreen
+                    : Colors.white70),
+            tooltip: _stripView ? l.viewNorthUp : l.viewStrip,
+            onPressed: () => setState(() => _stripView = !_stripView),
+          ),
+          IconButton(
             icon: const Icon(Icons.settings, color: Colors.white70),
             tooltip: l.settings,
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(
@@ -266,18 +280,11 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     // precompute station labels (must not look up inherited widgets during
     // the paint phase)
     final labels = {for (final s in corridor.stations) s: _labelFor(s)};
-    return InteractiveViewer(
-      boundaryMargin: const EdgeInsets.all(80),
-      maxScale: 8,
-      minScale: 0.5,
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: CorridorPainter(
-          corridor: corridor,
-          trains: trains,
-          stationLabel: (s) => labels[s] ?? s.name,
-        ),
-      ),
+    return ZoomableCorridorView(
+      corridor: corridor,
+      trains: trains,
+      stationLabel: (s) => labels[s] ?? s.name,
+      rotateToFit: _stripView,
     );
   }
 

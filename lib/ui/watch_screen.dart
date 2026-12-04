@@ -15,6 +15,7 @@ import '../models/corridor.dart';
 import '../providers/providers.dart';
 import '../services/sync/rtdb_client.dart';
 import 'corridor_painter.dart';
+import 'zoomable_corridor.dart';
 
 class WatchScreen extends ConsumerStatefulWidget {
   final String sessionId;
@@ -182,18 +183,10 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
     // precompute station labels (must not look up inherited widgets during
     // the paint phase)
     final labels = {for (final s in corridor.stations) s: _labelForStation(s)};
-    return InteractiveViewer(
-      boundaryMargin: const EdgeInsets.all(80),
-      maxScale: 8,
-      minScale: 0.5,
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: CorridorPainter(
-          corridor: corridor,
-          trains: trains,
-          stationLabel: (s) => labels[s] ?? s.name,
-        ),
-      ),
+    return ZoomableCorridorView(
+      corridor: corridor,
+      trains: trains,
+      stationLabel: (s) => labels[s] ?? s.name,
     );
   }
 
