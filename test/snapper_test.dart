@@ -59,6 +59,29 @@ void main() {
     expect(r.info, 'cold_miss');
   });
 
+  test('cold start kilometres off line -> immediate OFF_TRACK, no fake PK',
+      () {
+    final s = TrackSnapper(c);
+    // 5 km away from the line: the old engine returned pkM = 0 (fake
+    // Réghaïa flash) and needed 3 strikes; now it is OFF_TRACK at once and
+    // the reported PK is the NEAREST chainage, never 0.
+    final r = s.process(fixAt(c, 50000, ts: 1000, lateralM: 5000));
+    expect(r.status, TrackStatus.offTrack);
+    expect(r.info, 'cold_far');
+    expect(r.pkM, closeTo(50000, 60));
+    expect(r.offsetM, greaterThan(2000));
+  });
+
+  test('off-track staleness degrades to NO_FIX after 120 s without fixes',
+      () {
+    final s = TrackSnapper(c);
+    final r = s.process(fixAt(c, 50000, ts: 1000, lateralM: 5000));
+    expect(r.status, TrackStatus.offTrack);
+    final r2 = s.tick(1000 + 121000);
+    expect(r2.status, TrackStatus.noFix);
+    expect(r2.info, 'fix_lost');
+  });
+
   test('accuracy gate rejects fixes over 50 m', () {
     final s = TrackSnapper(c);
     s.process(fixAt(c, 50000, ts: 1000));

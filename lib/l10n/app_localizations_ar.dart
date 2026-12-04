@@ -211,4 +211,18 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get viewNorthUp => 'عرض بالشمال للأعلى';
+
+  @override
+  String get nearestPkLabel => 'أقرب نقطة على السكة (PK)';
+
+  @override
+  String offTrackNearest(String km) {
+    return 'أنت خارج السكة — أقرب نقطة على بُعد $km كم';
+  }
+
+  @override
+  String get locateMe => 'إظهار موقعي';
+
+  @override
+  String get fullView => 'العودة إلى العرض الكامل للخط';
 }

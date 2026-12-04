@@ -467,6 +467,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'North-up view'**
   String get viewNorthUp;
+
+  /// No description provided for @nearestPkLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Nearest rail point (PK)'**
+  String get nearestPkLabel;
+
+  /// No description provided for @offTrackNearest.
+  ///
+  /// In en, this message translates to:
+  /// **'You are off the rail — nearest point {km} km away'**
+  String offTrackNearest(String km);
+
+  /// No description provided for @locateMe.
+  ///
+  /// In en, this message translates to:
+  /// **'Show my GPS position'**
+  String get locateMe;
+
+  /// No description provided for @fullView.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to full line view'**
+  String get fullView;
 }
 
 class _AppLocalizationsDelegate

@@ -271,12 +271,26 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
       CorridorData corridor, Map<String, dynamic>? snap, bool hasFix) {
     final trains = <TrainDot>[];
     if (hasFix && snap != null) {
+      final status = (snap['status'] as String?) ?? 'noFix';
+      // Trust chain: only a snapped/estimated/stopped result may draw the
+      // red train dot ON the line. An off-track / low-accuracy fix renders
+      // as the blue "you are here" marker at the RAW position instead —
+      // this kills the old fake "PK 0/1" flash at the corridor start.
+      final trusted = status == 'onTrack' ||
+          status == 'estimated' ||
+          status == 'stopped';
       trains.add(TrainDot(
         pkM: (snap['pk_m'] as num?)?.toDouble() ?? 0,
         rawLat: snap['raw_lat'] as double?,
         rawLon: snap['raw_lon'] as double?,
         accuracyM: (snap['accuracy_m'] as num?)?.toDouble(),
-        label: (snap['pk_formatted'] as String?) ?? '',
+        // PK label next to the dot only when trusted: an off-track fix has
+        // no valid PK on the line.
+        label: trusted ? ((snap['pk_formatted'] as String?) ?? '') : '',
+        trusted: trusted,
+        // The dashed connector toward the nearest rail point is drawn only
+        // for a real off-track snap (nearest chainage is meaningful).
+        hasAnchor: trusted || status == 'offTrack',
       ));
     }
     // precompute station labels (must not look up inherited widgets during
@@ -300,10 +314,13 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
       bool hasFix, AppSettings settings) {
     final queueCount = snap != null ? (snap['queued'] as int? ?? 0) : 0;
     final status = snap != null ? (snap['status'] as String? ?? 'noFix') : 'noFix';
+    final offTrack = status == 'offTrack';
     final synced = settings.pairingCode != null;
     final speedKmh = hasFix ? ((snap?['speed_kmh'] as num?) ?? 0).toDouble() : 0.0;
     final distNextKm = ((snap?['distance_to_next_km'] as num?) ?? 0).toDouble();
     final etaMin = speedKmh > 2 && distNextKm > 0 ? distNextKm / speedKmh * 60 : 0.0;
+    final offsetKm =
+        (((snap?['offset_m'] as num?) ?? 0).toDouble() / 1000).clamp(0.0, 9999.0);
 
     return Container(
       color: const Color(0xFF050505),
@@ -317,23 +334,34 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                Text(l.pkLabel,
-                    style: TextStyle(
-                        fontSize: 11, color: Colors.grey.shade500)),
+                Text(
+                  offTrack ? l.nearestPkLabel : l.pkLabel,
+                  style: TextStyle(
+                      fontSize: 11,
+                      color: offTrack
+                          ? Colors.blueGrey.shade300
+                          : Colors.grey.shade500)),
                 Text(
                   hasFix
                       ? (snap?['pk_formatted'] as String? ?? l.dataUnknown)
                       : l.waitingGps,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.bold,
                       fontFamily: 'monospace',
-                      color: CorridorPainter.neonGreen,
-                      shadows: [
-                        Shadow(
-                            color: CorridorPainter.neonGreen,
-                            blurRadius: 12),
-                      ]),
+                      // When off-track the big number is the NEAREST rail
+                      // point (informational) — muted, no neon glow, so it
+                      // can never be mistaken for a valid train PK.
+                      color: offTrack
+                          ? Colors.blueGrey.shade200
+                          : CorridorPainter.neonGreen,
+                      shadows: offTrack
+                          ? const []
+                          : const [
+                              Shadow(
+                                  color: CorridorPainter.neonGreen,
+                                  blurRadius: 12),
+                            ]),
                 ),
               ]),
             ),
@@ -365,13 +393,19 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
           ]),
           const SizedBox(height: 6),
           Text(
-            hasFix
-                ? '${_directionText(snap?['direction'] as String? ?? 'stopped', l)}'
-                    ' | ${l.nextStation}: ${_stationName(snap)} '
-                    '(${l.distanceToNext(distNextKm.toStringAsFixed(1))})'
-                    '${etaMin > 0 ? ' · ${l.etaToNext} ${l.etaMinutes(etaMin.round())}' : ''}'
-                : '${l.accuracy}: ${((snap?['accuracy_m'] as num?) ?? 0).toStringAsFixed(0)} m',
-            style: const TextStyle(fontSize: 12, color: Colors.white70),
+            !hasFix
+                ? '${l.accuracy}: ${((snap?['accuracy_m'] as num?) ?? 0).toStringAsFixed(0)} m'
+                : offTrack
+                    // The raw GPS position IS shown on the canvas as the
+                    // blue marker — even outside the rail.
+                    ? l.offTrackNearest(offsetKm.toStringAsFixed(1))
+                    : '${_directionText(snap?['direction'] as String? ?? 'stopped', l)}'
+                        ' | ${l.nextStation}: ${_stationName(snap)} '
+                        '(${l.distanceToNext(distNextKm.toStringAsFixed(1))})'
+                        '${etaMin > 0 ? ' · ${l.etaToNext} ${l.etaMinutes(etaMin.round())}' : ''}',
+            style: TextStyle(
+                fontSize: 12,
+                color: offTrack ? Colors.blueGrey.shade100 : Colors.white70),
           ),
           const SizedBox(height: 2),
           Text(

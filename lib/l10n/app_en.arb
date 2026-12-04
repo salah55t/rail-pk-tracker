@@ -14,23 +14,53 @@
   "directionStopped": "Stopped",
   "nextStation": "Next station",
   "distanceToNext": "{km} km away",
-  "@distanceToNext": { "placeholders": { "km": { "type": "String" } } },
+  "@distanceToNext": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
   "startTracking": "Start tracking",
   "stopTracking": "Stop tracking",
   "broadcastInterval": "Broadcast interval",
   "minutes": "{n} min",
-  "@minutes": { "placeholders": { "n": { "type": "int" } } },
+  "@minutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "settings": "Settings",
   "pairing": "Pairing & watching",
   "language": "Language",
   "corridorInfo": "Corridor: Réghaïa → Tadjenant",
   "corridorLength": "Length (OSM): {km} km",
-  "@corridorLength": { "placeholders": { "km": { "type": "String" } } },
+  "@corridorLength": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
   "stationCount": "Stations on line: {n}",
-  "@stationCount": { "placeholders": { "n": { "type": "int" } } },
+  "@stationCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "pkOffset": "PK offset (absolute SNTF chainage of Réghaïa, meters)",
   "queuedPackets": "Offline queue: {n} packets",
-  "@queuedPackets": { "placeholders": { "n": { "type": "int" } } },
+  "@queuedPackets": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "syncDisabled": "Sync not configured (LOCAL-ONLY mode). Add Firebase keys in assets/firebase_config.json.",
   "syncActive": "Sync active",
   "syncQueued": "Offline – packets queued",
@@ -64,9 +94,21 @@
   "notPaired": "Not paired yet",
   "etaToNext": "Time to next station",
   "etaMinutes": "≈ {n} min",
-  "@etaMinutes": { "placeholders": { "n": { "type": "int" } } },
+  "@etaMinutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "updateEverySeconds": "Position update and broadcast every {n} s",
-  "@updateEverySeconds": { "placeholders": { "n": { "type": "int" } } },
+  "@updateEverySeconds": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "errorLog": "Error log",
   "viewLog": "View log",
   "clearLog": "Clear log",
@@ -74,5 +116,16 @@
   "logEmpty": "Log is empty — no errors recorded.",
   "copiedToClipboard": "Copied to clipboard.",
   "viewStrip": "Strip view along the line",
-  "viewNorthUp": "North-up view"
+  "viewNorthUp": "North-up view",
+  "nearestPkLabel": "Nearest rail point (PK)",
+  "offTrackNearest": "You are off the rail — nearest point {km} km away",
+  "@offTrackNearest": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "locateMe": "Show my GPS position",
+  "fullView": "Back to full line view"
 }

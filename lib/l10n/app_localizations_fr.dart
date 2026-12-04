@@ -211,4 +211,18 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get viewNorthUp => 'Vue nord vers le haut';
+
+  @override
+  String get nearestPkLabel => 'Point le plus proche (PK)';
+
+  @override
+  String offTrackNearest(String km) {
+    return 'Hors voie — point le plus proche à $km km';
+  }
+
+  @override
+  String get locateMe => 'Afficher ma position GPS';
+
+  @override
+  String get fullView => 'Retour à la vue complète de la ligne';
 }

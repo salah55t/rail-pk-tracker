@@ -116,5 +116,16 @@
   "logEmpty": "Journal vide — aucune erreur enregistrée.",
   "copiedToClipboard": "Copié dans le presse-papiers.",
   "viewStrip": "Vue bande le long de la ligne",
-  "viewNorthUp": "Vue nord vers le haut"
+  "viewNorthUp": "Vue nord vers le haut",
+  "nearestPkLabel": "Point le plus proche (PK)",
+  "offTrackNearest": "Hors voie — point le plus proche à {km} km",
+  "@offTrackNearest": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "locateMe": "Afficher ma position GPS",
+  "fullView": "Retour à la vue complète de la ligne"
 }

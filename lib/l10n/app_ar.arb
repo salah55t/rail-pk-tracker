@@ -14,23 +14,53 @@
   "directionStopped": "متوقف",
   "nextStation": "المحطة التالية",
   "distanceToNext": "على بُعد {km} كم",
-  "@distanceToNext": { "placeholders": { "km": { "type": "String" } } },
+  "@distanceToNext": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
   "startTracking": "بدء التتبع",
   "stopTracking": "إيقاف التتبع",
   "broadcastInterval": "فترة الإرسال",
   "minutes": "{n} دقيقة",
-  "@minutes": { "placeholders": { "n": { "type": "int" } } },
+  "@minutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "settings": "الإعدادات",
   "pairing": "الاقتران والمتابعة",
   "language": "اللغة",
   "corridorInfo": "الممر: الرغاية ← تاجنانت",
   "corridorLength": "الطول (OSM): {km} كم",
-  "@corridorLength": { "placeholders": { "km": { "type": "String" } } },
+  "@corridorLength": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
   "stationCount": "المحطات على الخط: {n}",
-  "@stationCount": { "placeholders": { "n": { "type": "int" } } },
+  "@stationCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "pkOffset": "إزاحة PK (العمود المطلق لـ SNTF عند الرغاية، بالأمتار)",
   "queuedPackets": "قائمة عدم الاتصال: {n} حزمة",
-  "@queuedPackets": { "placeholders": { "n": { "type": "int" } } },
+  "@queuedPackets": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "syncDisabled": "المزامنة غير مهيأة (وضع محلي فقط). أضف مفاتيح Firebase في assets/firebase_config.json.",
   "syncActive": "المزامنة نشطة",
   "syncQueued": "غير متصل – الحزم في القائمة",
@@ -64,9 +94,21 @@
   "notPaired": "غير مقترن",
   "etaToNext": "الوصول للمحطة التالية",
   "etaMinutes": "≈ {n} د",
-  "@etaMinutes": { "placeholders": { "n": { "type": "int" } } },
+  "@etaMinutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "updateEverySeconds": "تحديث الموضع والإرسال كل {n} ثانية",
-  "@updateEverySeconds": { "placeholders": { "n": { "type": "int" } } },
+  "@updateEverySeconds": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "errorLog": "سجل الأخطاء",
   "viewLog": "عرض السجل",
   "clearLog": "مسح السجل",
@@ -74,5 +116,16 @@
   "logEmpty": "السجل فارغ — لا توجد أخطاء مسجّلة.",
   "copiedToClipboard": "تم النسخ إلى الحافظة.",
   "viewStrip": "عرض شريطي على طول السكة",
-  "viewNorthUp": "عرض بالشمال للأعلى"
+  "viewNorthUp": "عرض بالشمال للأعلى",
+  "nearestPkLabel": "أقرب نقطة على السكة (PK)",
+  "offTrackNearest": "أنت خارج السكة — أقرب نقطة على بُعد {km} كم",
+  "@offTrackNearest": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "locateMe": "إظهار موقعي",
+  "fullView": "العودة إلى العرض الكامل للخط"
 }

@@ -20,19 +20,31 @@ import 'package:flutter/material.dart';
 
 import '../models/corridor.dart';
 
-/// One train position to render (chainage along the corridor + raw fix).
+/// One train position to render. Two rendering modes:
+///  - trusted (snapped/estimated/stopped): red neon dot ON the rail at the
+///    snapped chainage + faint blue halo at the raw fix.
+///  - not trusted (off-track / low accuracy / no snap): a BLUE "you are
+///    here" marker at the RAW GPS position — even outside the rail — with
+///    a dashed connector toward the nearest rail point when [hasAnchor].
 class TrainDot {
   final double pkM;
   final double? rawLat;
   final double? rawLon;
   final double? accuracyM;
   final String label; // PK formatted, shown next to the dot
+  /// True when pkM is a trusted snapped chainage (draw the red train dot).
+  final bool trusted;
+  /// True when pkM is a meaningful anchor (e.g. nearest chainage while
+  /// off-track) so the dashed connector may be drawn toward the rail.
+  final bool hasAnchor;
   const TrainDot({
     required this.pkM,
     this.rawLat,
     this.rawLon,
     this.accuracyM,
     this.label = '',
+    this.trusted = true,
+    this.hasAnchor = true,
   });
 }
 
@@ -139,15 +151,9 @@ class CorridorProjection {
         corridor.coords.map((c) => rawProj(c[0], c[1])).toList();
     final rawStations =
         corridor.stations.map((s) => rawProj(s.lat, s.lon)).toList();
-    final rawTrains = <Offset>[];
-    for (final t in trains) {
-      if (t.rawLat != null && t.rawLon != null) {
-        rawTrains.add(rawProj(t.rawLat!, t.rawLon!));
-      }
-    }
 
-    // Every point that must be visible (line + stations + raw GPS fixes),
-    // in the SAME coordinate space as the line.
+    // Every point that defines the fit (line + stations), in the SAME
+    // coordinate space as the line.
     Rect bboxOf(List<Offset> pts) {
       var b = Rect.fromPoints(pts.first, pts.first);
       for (final p in pts) {
@@ -164,7 +170,10 @@ class CorridorProjection {
             ? math.min(w / b.width, h / b.height)
             : 1.0;
 
-    final plainPts = <Offset>[...rawStations, ...rawTrains, ...rawLine];
+    // NOTE: only the corridor itself (line + stations) defines the fit.
+    // Raw GPS fixes are NOT part of the bbox: a fix far outside the rail
+    // (user testing at home) must never shrink the whole corridor view.
+    final plainPts = <Offset>[...rawStations, ...rawLine];
     final bbox = bboxOf(plainPts);
     final plainScale = fitScale(bbox);
 
@@ -174,7 +183,6 @@ class CorridorProjection {
     final rotLine = rawLine.map(rotate).toList();
     final rotPts = <Offset>[
       ...rawStations.map(rotate),
-      ...rawTrains.map(rotate),
       ...rotLine,
     ];
     final rotBbox = bboxOf(rotPts);
@@ -226,6 +234,10 @@ class CorridorPainter extends CustomPainter {
   /// Allow the 90° strip rotation when it yields a bigger fit.
   final bool rotateToFit;
 
+  /// Precomputed projection shared with the host widget (locate buttons).
+  /// When null the painter builds it itself from [corridor] and [size].
+  final CorridorProjection? proj;
+
   final double labelFontSize;
   final bool showStationNames;
   final bool showPkTicks;
@@ -236,6 +248,7 @@ class CorridorPainter extends CustomPainter {
     required this.stationLabel,
     this.viewScale = 1.0,
     this.rotateToFit = true,
+    this.proj,
     this.labelFontSize = 10,
     this.showStationNames = true,
     this.showPkTicks = true,
@@ -243,20 +256,22 @@ class CorridorPainter extends CustomPainter {
 
   static const Color neonGreen = Color(0xFF39FF14);
   static const Color neonRed = Color(0xFFFF1744);
+  static const Color youBlue = Color(0xFF2196F3);
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = Colors.black);
     if (corridor.coords.length < 2) return;
 
-    final proj = CorridorProjection.build(corridor, size, 46, trains,
-        rotateToFit: rotateToFit);
-    if (proj.line.length < 2) return;
+    final p = proj ??
+        CorridorProjection.build(corridor, size, 46, trains,
+            rotateToFit: rotateToFit);
+    if (p.line.length < 2) return;
 
-    _paintRail(canvas, proj);
-    if (showPkTicks) _paintPkTicks(canvas, proj, corridor);
-    if (showStationNames) _paintStations(canvas, proj);
-    _paintTrains(canvas, proj, corridor);
+    _paintRail(canvas, p);
+    if (showPkTicks) _paintPkTicks(canvas, p, corridor);
+    if (showStationNames) _paintStations(canvas, p);
+    _paintTrains(canvas, p, corridor);
   }
 
   void _paintRail(Canvas canvas, CorridorProjection proj) {
@@ -419,11 +434,59 @@ class CorridorPainter extends CustomPainter {
       Canvas canvas, CorridorProjection proj, CorridorData c) {
     final vs = viewScale.clamp(1.0, 32.0).toDouble();
     for (final t in trains) {
+      final rawP = (t.rawLat != null && t.rawLon != null)
+          ? proj.posOfLatLng(t.rawLat!, t.rawLon!)
+          : null;
+
+      if (!t.trusted) {
+        // OFF-TRACK / LOW-ACCURACY: show the REAL position as a blue "you
+        // are here" marker, even when it is kilometres outside the rail.
+        // No red dot on the line (that was the fake PK flash).
+        if (rawP == null) continue;
+        final acc = (t.accuracyM ?? 0).clamp(0, 400).toDouble();
+        final r = (acc * proj.scale).clamp(6.0, 60.0).toDouble();
+        canvas.drawCircle(rawP, r,
+            Paint()..color = youBlue.withValues(alpha: 0.12));
+        canvas.drawCircle(
+            rawP,
+            r,
+            Paint()
+              ..color = youBlue.withValues(alpha: 0.8)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.4 / vs);
+        // Dashed connector toward the nearest rail point (when anchored).
+        if (t.hasAnchor) {
+          final anchor = proj.posOfPk(c, t.pkM);
+          if (anchor != null) {
+            _drawDashedLine(
+              canvas,
+              rawP,
+              anchor,
+              Paint()
+                ..color = youBlue.withValues(alpha: 0.75)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1.2 / vs,
+              dash: 7 / vs,
+              gap: 6 / vs,
+            );
+          }
+        }
+        // The marker itself: blue dot + white ring, constant screen size.
+        canvas.drawCircle(rawP, 6.5 / vs, Paint()..color = youBlue);
+        canvas.drawCircle(
+            rawP,
+            6.5 / vs,
+            Paint()
+              ..color = Colors.white
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.8 / vs);
+        continue;
+      }
+
       final snapped = proj.posOfPk(c, t.pkM);
       if (snapped == null) continue;
 
-      if (t.rawLat != null && t.rawLon != null) {
-        final rawP = proj.posOfLatLng(t.rawLat!, t.rawLon!);
+      if (rawP != null) {
         final acc = (t.accuracyM ?? 0).clamp(0, 400).toDouble();
         // px-per-meter is proj.scale (projection space is meters); the halo
         // radius is geographic (real accuracy circle), the stroke stays
@@ -433,7 +496,7 @@ class CorridorPainter extends CustomPainter {
             rawP,
             r,
             Paint()
-              ..color = const Color(0xFF2196F3).withValues(alpha: 0.25)
+              ..color = youBlue.withValues(alpha: 0.25)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.4 / vs);
       }
@@ -469,6 +532,22 @@ class CorridorPainter extends CustomPainter {
     }
   }
 
+  /// Straight dashed segment (for the you-marker → rail connector).
+  void _drawDashedLine(Canvas canvas, Offset a, Offset b, Paint paint,
+      {double dash = 7, double gap = 6}) {
+    final path = Path()
+      ..moveTo(a.dx, a.dy)
+      ..lineTo(b.dx, b.dy);
+    for (final m in path.computeMetrics()) {
+      var dist = 0.0;
+      while (dist < m.length) {
+        final end = math.min(dist + dash, m.length);
+        canvas.drawPath(m.extractPath(dist, end), paint);
+        dist = end + gap;
+      }
+    }
+  }
+
   @override
   bool shouldRepaint(covariant CorridorPainter old) {
     if (old.trains.length != trains.length) return true;
@@ -476,13 +555,16 @@ class CorridorPainter extends CustomPainter {
       if (old.trains[i].pkM != trains[i].pkM ||
           old.trains[i].rawLat != trains[i].rawLat ||
           old.trains[i].rawLon != trains[i].rawLon ||
-          old.trains[i].label != trains[i].label) {
+          old.trains[i].label != trains[i].label ||
+          old.trains[i].trusted != trains[i].trusted ||
+          old.trains[i].hasAnchor != trains[i].hasAnchor) {
         return true;
       }
     }
     return old.corridor != corridor ||
         old.viewScale != viewScale ||
         old.rotateToFit != rotateToFit ||
+        old.proj != proj ||
         old.labelFontSize != labelFontSize ||
         old.showStationNames != showStationNames ||
         old.showPkTicks != showPkTicks;

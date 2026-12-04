@@ -158,14 +158,23 @@ class TrackSnapper {
 
     if (_lastPk == null) {
       // cold start: accept only when within threshold
-      if (hit.offsetM <= threshold) {
+      if (hit.offsetM > config.windowM) {
+        // The first fix is kilometres off the line: no grace period, no fake
+        // PK flash — immediately OFF_TRACK anchored on the nearest chainage.
+        _status = TrackStatus.offTrack;
+        _info = 'cold_far';
+        _followIfOffTrack(hit, fix, speed);
+      } else if (hit.offsetM <= threshold) {
         _accept(hit, fix, speed);
         _status = TrackStatus.onTrack;
         _info = 'cold_snap';
       } else {
         _strikes++;
         _info = 'cold_miss';
-        if (_strikes >= config.offTrackStrikes) _status = TrackStatus.offTrack;
+        if (_strikes >= config.offTrackStrikes) {
+          _status = TrackStatus.offTrack;
+          _followIfOffTrack(hit, fix, speed);
+        }
       }
       _prevRawPk = hit.pkM;
       return _result(_status, fix: fix, offsetOverride: hit.offsetM);
@@ -186,6 +195,7 @@ class TrackSnapper {
       _prevRawPk = hit.pkM;
       return _result(_status, fix: fix, offsetOverride: hit.offsetM);
     }
+    // (follow happens on every fix while OFF_TRACK — see _followIfOffTrack)
 
     // 4) bearing guard: sustained movement that contradicts the corridor
     // heading while still close to the line (anti-parallel road protection).
@@ -217,8 +227,11 @@ class TrackSnapper {
       _info = 'out_of_threshold';
       if (_strikes >= config.offTrackStrikes) {
         _status = TrackStatus.offTrack;
-        _followIfOffTrack(hit, fix, speed);
       }
+      // While OFF_TRACK the displayed chainage follows the raw projection on
+      // EVERY fix (not only on the 3rd strike) so the HUD "nearest point"
+      // keeps moving with the vehicle.
+      _followIfOffTrack(hit, fix, speed);
     }
     _prevRawPk = hit.pkM;
     return _result(_status, fix: fix);
@@ -262,6 +275,14 @@ class TrackSnapper {
         _status = TrackStatus.noFix;
         _estimated = false;
         _drPk = null;
+        _info = 'fix_lost';
+      }
+    } else if (_status == TrackStatus.offTrack) {
+      // Fixes stopped arriving while off-track (GPS lost): degrade to NO_FIX
+      // after the same staleness window as the on-track path so the UI does
+      // not show a frozen position forever.
+      if (sinceFixS > config.deadReckonMaxS) {
+        _status = TrackStatus.noFix;
         _info = 'fix_lost';
       }
     }

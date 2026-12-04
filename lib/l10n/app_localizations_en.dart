@@ -211,4 +211,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get viewNorthUp => 'North-up view';
+
+  @override
+  String get nearestPkLabel => 'Nearest rail point (PK)';
+
+  @override
+  String offTrackNearest(String km) {
+    return 'You are off the rail — nearest point $km km away';
+  }
+
+  @override
+  String get locateMe => 'Show my GPS position';
+
+  @override
+  String get fullView => 'Back to full line view';
 }
