@@ -53,6 +53,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Our own minimal location foreground service (crash fix): all
+             notification/startForeground code is guarded in Kotlin, so a
+             failure can never kill the app process. -->
+        <service
+            android:name=".TrackingService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

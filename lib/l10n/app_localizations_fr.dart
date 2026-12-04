@@ -187,4 +187,22 @@ class AppLocalizationsFr extends AppLocalizations {
   String updateEverySeconds(int n) {
     return 'Mise à jour et envoi toutes les $n s';
   }
+
+  @override
+  String get errorLog => "Journal d'erreurs";
+
+  @override
+  String get viewLog => 'Afficher le journal';
+
+  @override
+  String get clearLog => 'Effacer le journal';
+
+  @override
+  String get copyLog => 'Copier';
+
+  @override
+  String get logEmpty => 'Journal vide — aucune erreur enregistrée.';
+
+  @override
+  String get copiedToClipboard => 'Copié dans le presse-papiers.';
 }

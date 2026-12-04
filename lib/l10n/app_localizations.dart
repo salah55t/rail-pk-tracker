@@ -419,6 +419,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Position update and broadcast every {n} s'**
   String updateEverySeconds(int n);
+
+  /// No description provided for @errorLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Error log'**
+  String get errorLog;
+
+  /// No description provided for @viewLog.
+  ///
+  /// In en, this message translates to:
+  /// **'View log'**
+  String get viewLog;
+
+  /// No description provided for @clearLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear log'**
+  String get clearLog;
+
+  /// No description provided for @copyLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get copyLog;
+
+  /// No description provided for @logEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Log is empty — no errors recorded.'**
+  String get logEmpty;
+
+  /// No description provided for @copiedToClipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied to clipboard.'**
+  String get copiedToClipboard;
 }
 
 class _AppLocalizationsDelegate

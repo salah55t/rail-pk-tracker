@@ -1,8 +1,10 @@
 package dz.railpk.rail_pk_tracker
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -18,18 +20,18 @@ class MainActivity : FlutterActivity() {
     }
 
     /// Persist the stack trace of any uncaught Java/native exception to a
-    /// shareable file so a device-side crash can be diagnosed without adb.
-    /// The default handler is still invoked so the OS behaves normally.
+    /// shareable file (readable in-app: Settings -> Error log) so a
+    /// device-side crash can be diagnosed without adb. The default handler is
+    /// still invoked so the OS behaves normally.
     private fun installCrashLogger() {
-        val dir = getExternalFilesDir(null) ?: return
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
-                java.io.File(dir, "crash_log.txt").writeText(
-                    "=== ${System.currentTimeMillis()} thread=${thread.name}\n" +
-                        android.util.Log.getStackTraceString(throwable) + "\n"
-                )
-            } catch (_: Exception) {
+                Diagnostics.append(
+                    this,
+                    "crash",
+                    "thread=${thread.name}: ${Log.getStackTraceString(throwable)}")
+            } catch (_: Throwable) {
             }
             previous?.uncaughtException(thread, throwable)
         }
@@ -37,6 +39,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // POST_NOTIFICATIONS request (Android 13+) so the tracking
+        // notification is visible.
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "dz.railpk.rail_pk_tracker/permissions"
@@ -59,6 +64,57 @@ class MainActivity : FlutterActivity() {
                             4211
                         )
                     }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // Tracking foreground service + diagnostics log controls. Every
+        // method is guarded and always answers success(): a native failure
+        // must degrade to a false/empty result, never crash the process.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "dz.railpk.rail_pk_tracker/tracking_service"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startTrackingService" -> {
+                    val ok = try {
+                        ContextCompat.startForegroundService(
+                            this, Intent(this, TrackingService::class.java))
+                        true
+                    } catch (t: Throwable) {
+                        Diagnostics.append(this, "fgs", "startTrackingService failed: $t")
+                        false
+                    }
+                    result.success(ok)
+                }
+                "stopTrackingService" -> {
+                    val ok = try {
+                        stopService(Intent(this, TrackingService::class.java))
+                        true
+                    } catch (t: Throwable) {
+                        Diagnostics.append(this, "fgs", "stopTrackingService failed: $t")
+                        false
+                    }
+                    result.success(ok)
+                }
+                "appendLog" -> {
+                    val msg = call.argument<String>("message") ?: ""
+                    try {
+                        Diagnostics.append(this, "dart", msg)
+                    } catch (_: Throwable) {
+                    }
+                    result.success(true)
+                }
+                "readLog" -> {
+                    result.success(Diagnostics.read(this))
+                }
+                "clearLog" -> {
+                    try {
+                        Diagnostics.clear(this)
+                    } catch (_: Throwable) {
+                    }
+                    result.success(true)
                 }
                 else -> result.notImplemented()
             }

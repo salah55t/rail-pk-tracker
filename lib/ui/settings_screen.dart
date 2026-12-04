@@ -4,11 +4,13 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:rail_pk_tracker/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/providers.dart';
 import '../services/settings_service.dart';
+import '../services/tracking_service_control.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -41,6 +43,59 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         );
     await ref.read(trackingControllerProvider).notifySettingsChanged();
     if (mounted) Navigator.of(context).pop();
+  }
+
+  /// Shows the on-device diagnostics log (native crashes, service failures,
+  /// tracking start steps) so a device-side problem can be reported without
+  /// adb. Every step is guarded.
+  Future<void> _showLog() async {
+    final l = AppLocalizations.of(context)!;
+    final log = await TrackingServiceControl.readLog();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: const Color(0xFF101010),
+        title: Text(l.errorLog),
+        content: SizedBox(
+          width: 320,
+          height: 260,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              log.isEmpty ? l.logEmpty : log,
+              style: const TextStyle(
+                  fontFamily: 'monospace', fontSize: 11, color: Colors.greenAccent),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              if (log.isEmpty) return;
+              try {
+                await Clipboard.setData(ClipboardData(text: log));
+                if (mounted && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(l.copiedToClipboard)));
+                }
+              } catch (_) {}
+            },
+            child: Text(l.copyLog),
+          ),
+          TextButton(
+            onPressed: () async {
+              await TrackingServiceControl.clearLog();
+              if (mounted) Navigator.of(context).pop();
+            },
+            child: Text(l.clearLog),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(l.ok),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -121,6 +176,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 Text('Source: ${c.source} (${c.generatedAtUtc})'),
               ],
             ),
+          ),
+          const SizedBox(height: 24),
+          Text(l.errorLog, style: const TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.bug_report, size: 18),
+            label: Text(l.viewLog),
+            onPressed: _showLog,
           ),
           const SizedBox(height: 24),
           Text(l.batteryHint, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),

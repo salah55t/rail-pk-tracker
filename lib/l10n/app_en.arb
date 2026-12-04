@@ -66,5 +66,11 @@
   "etaMinutes": "≈ {n} min",
   "@etaMinutes": { "placeholders": { "n": { "type": "int" } } },
   "updateEverySeconds": "Position update and broadcast every {n} s",
-  "@updateEverySeconds": { "placeholders": { "n": { "type": "int" } } }
+  "@updateEverySeconds": { "placeholders": { "n": { "type": "int" } } },
+  "errorLog": "Error log",
+  "viewLog": "View log",
+  "clearLog": "Clear log",
+  "copyLog": "Copy",
+  "logEmpty": "Log is empty — no errors recorded.",
+  "copiedToClipboard": "Copied to clipboard."
 }

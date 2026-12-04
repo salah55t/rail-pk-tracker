@@ -1,21 +1,20 @@
 /// Tracking engine that runs IN THE MAIN ISOLATE (no background-service
 /// plugin, no separate Flutter engine, no watchdog receiver).
 ///
-/// WHY THIS ARCHITECTURE (crash fix): the previous pipeline used
-/// flutter_background_service, whose Java side spawns a second Flutter engine
-/// guarded by an AlarmManager watchdog that respawns the service every 5 s.
-/// Any failure while promoting that service to a location foreground service
-/// crashed the whole process; the watchdog then relaunched the crashing
-/// service, so the app also died immediately on re-open (crash loop). Dart
-/// guards could not prevent that because the failure was native/Java-side.
+/// WHY THIS ARCHITECTURE (crash fix): the previous pipelines crashed the
+/// process natively when tracking started — first via
+/// flutter_background_service (second engine + watchdog crash loop), then via
+/// geolocator's `foregroundNotificationConfig`, whose unguarded Java
+/// notification/startForeground path runs on the main thread: any exception
+/// there kills the whole app and Dart guards cannot prevent it.
 ///
-/// The engine now lives in the main isolate and screen-off continuity is
-/// provided by geolocator's own location foreground service
-/// (`foregroundNotificationConfig`), which creates its notification channel,
-/// calls startForeground() inside its own (manifest-merged, location-typed)
-/// service and stops it when the position stream is cancelled. Every step is
-/// still fully guarded: `start()` returns an error string instead of ever
-/// throwing, and one bad fix/tick/broadcast can only degrade that step.
+/// Screen-off continuity is now provided by OUR OWN minimal location
+/// foreground service (`TrackingService.kt`), where every step is wrapped in
+/// try/catch and failures are written to the diagnostics log instead of
+/// crashing. The position stream itself uses the plain Android LocationManager
+/// (forceLocationManager, no Google Play Services dependency). Every Dart
+/// step is also fully guarded: `start()` returns an error string instead of
+/// ever throwing, and one bad fix/tick/broadcast can only degrade that step.
 library;
 
 import 'dart:async';
@@ -33,6 +32,7 @@ import '../services/settings_service.dart';
 import '../services/snapper.dart';
 import '../services/sync/rtdb_client.dart';
 import '../services/sync/session_sync_service.dart';
+import '../services/tracking_service_control.dart';
 import 'geo_utils.dart';
 
 class TrackingController {
@@ -42,8 +42,6 @@ class TrackingController {
 
   /// Position/broadcast cadence (default 20 s per product request).
   static const updateIntervalS = 20;
-
-  static const _notifChannelName = 'Rail PK Tracker';
 
   CorridorData? corridor;
   TrackSnapper? snapper;
@@ -59,6 +57,7 @@ class TrackingController {
   AppSettings _settings = const AppSettings();
   SettingsService? _settingsSvc;
   bool _running = false;
+  bool _fgsStarted = false;
 
   double _lastSpeedKmh = 0;
   (List<double>, int)? _prevRaw;
@@ -98,19 +97,24 @@ class TrackingController {
   Future<String?> start() async {
     if (_running) return null;
     try {
-      // Location permission is a hard requirement: geolocator's location FGS
-      // is rejected by Android 14+ when runtime location is not granted.
+      // Location permission is a hard requirement: the location foreground
+      // service is rejected by Android 14+ when runtime location is not
+      // granted.
       final perm = await Geolocator.checkPermission();
       if (perm == LocationPermission.denied ||
           perm == LocationPermission.unableToDetermine) {
         final granted = await Geolocator.requestPermission();
         if (granted == LocationPermission.denied ||
             granted == LocationPermission.deniedForever) {
+          await TrackingServiceControl.log('start: permission denied');
           return 'permission_denied';
         }
       } else if (perm == LocationPermission.deniedForever) {
+        await TrackingServiceControl.log('start: permission denied forever');
         return 'permission_denied';
       }
+      await TrackingServiceControl.log(
+          'start: permission=${perm.name} device=$_deviceId');
 
       // Core assets (bundled): corridor + snapper.
       try {
@@ -125,6 +129,7 @@ class TrackingController {
         );
       } catch (e) {
         debugPrint('CONTROLLER: corridor load failed: $e');
+        await TrackingServiceControl.log('start: corridor load failed: $e');
         return 'corridor_load_failed: $e';
       }
 
@@ -161,8 +166,21 @@ class TrackingController {
         debugPrint('CONTROLLER: sync init failed: $e');
       }
 
-      // GPS stream with geolocator's own location foreground service: this is
-      // what keeps fixes flowing while the screen is off. A failure here is
+      // Start OUR OWN guarded location foreground service: keeps fixes
+      // flowing while the screen is off. All its Java/Kotlin code is
+      // try/catch'd, so a failure here degrades to foreground-only tracking
+      // instead of ever crashing the app.
+      try {
+        _fgsStarted = await TrackingServiceControl.start();
+        await TrackingServiceControl.log('start: fgs started=$_fgsStarted');
+      } catch (e) {
+        _fgsStarted = false;
+        debugPrint('CONTROLLER: fgs start failed: $e');
+        await TrackingServiceControl.log('start: fgs threw: $e');
+      }
+
+      // GPS stream (plain Android LocationManager — no Google Play Services
+      // dependency, no plugin-managed foreground service). A failure here is
       // non-fatal; the snapper still runs and the UI shows NO_FIX.
       try {
         _fixSub = Geolocator.getPositionStream(
@@ -170,19 +188,20 @@ class TrackingController {
             accuracy: LocationAccuracy.high,
             distanceFilter: 0,
             intervalDuration: const Duration(seconds: updateIntervalS),
-            foregroundNotificationConfig: const ForegroundNotificationConfig(
-              notificationTitle: 'Rail PK Tracker',
-              notificationText: 'Tracking train position…',
-              notificationChannelName: _notifChannelName,
-              enableWakeLock: true,
-              setOngoing: true,
-            ),
+            forceLocationManager: true,
           ),
         ).listen(_onFix, onError: (Object e) {
           debugPrint('CONTROLLER: fix stream error: $e');
+          TrackingServiceControl.log('fix stream error: $e');
         }, cancelOnError: false);
+        await TrackingServiceControl.log('start: stream listening');
       } catch (e) {
         debugPrint('CONTROLLER: fix stream setup failed: $e');
+        await TrackingServiceControl.log('start: stream setup failed: $e');
+        if (_fgsStarted) {
+          await TrackingServiceControl.stop();
+          _fgsStarted = false;
+        }
         return 'gps_stream_failed: $e';
       }
 
@@ -202,9 +221,11 @@ class TrackingController {
 
       _running = true;
       _restartBroadcastTimer();
+      await TrackingServiceControl.log('start: OK (fgs=$_fgsStarted)');
       return null;
     } catch (e, st) {
       debugPrint('CONTROLLER: start failed: $e\n$st');
+      await TrackingServiceControl.log('start: failed: $e');
       await _stopInternal();
       return 'start_failed: $e';
     }
@@ -220,9 +241,15 @@ class TrackingController {
 
   Future<void> _stopInternal() async {
     try {
-      await _fixSub?.cancel(); // also stops geolocator's foreground service
+      await _fixSub?.cancel();
     } catch (_) {}
     _fixSub = null;
+    if (_fgsStarted) {
+      try {
+        await TrackingServiceControl.stop();
+      } catch (_) {}
+      _fgsStarted = false;
+    }
     _tickTimer?.cancel();
     _tickTimer = null;
     _broadcastTimer?.cancel();

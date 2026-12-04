@@ -108,5 +108,11 @@
         "type": "int"
       }
     }
-  }
+  },
+  "errorLog": "Journal d'erreurs",
+  "viewLog": "Afficher le journal",
+  "clearLog": "Effacer le journal",
+  "copyLog": "Copier",
+  "logEmpty": "Journal vide — aucune erreur enregistrée.",
+  "copiedToClipboard": "Copié dans le presse-papiers."
 }

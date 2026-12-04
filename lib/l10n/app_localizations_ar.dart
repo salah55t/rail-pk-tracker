@@ -187,4 +187,22 @@ class AppLocalizationsAr extends AppLocalizations {
   String updateEverySeconds(int n) {
     return 'تحديث الموضع والإرسال كل $n ثانية';
   }
+
+  @override
+  String get errorLog => 'سجل الأخطاء';
+
+  @override
+  String get viewLog => 'عرض السجل';
+
+  @override
+  String get clearLog => 'مسح السجل';
+
+  @override
+  String get copyLog => 'نسخ';
+
+  @override
+  String get logEmpty => 'السجل فارغ — لا توجد أخطاء مسجّلة.';
+
+  @override
+  String get copiedToClipboard => 'تم النسخ إلى الحافظة.';
 }

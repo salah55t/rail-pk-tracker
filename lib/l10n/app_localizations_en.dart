@@ -187,4 +187,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String updateEverySeconds(int n) {
     return 'Position update and broadcast every $n s';
   }
+
+  @override
+  String get errorLog => 'Error log';
+
+  @override
+  String get viewLog => 'View log';
+
+  @override
+  String get clearLog => 'Clear log';
+
+  @override
+  String get copyLog => 'Copy';
+
+  @override
+  String get logEmpty => 'Log is empty — no errors recorded.';
+
+  @override
+  String get copiedToClipboard => 'Copied to clipboard.';
 }

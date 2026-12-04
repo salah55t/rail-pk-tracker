@@ -66,5 +66,11 @@
   "etaMinutes": "≈ {n} د",
   "@etaMinutes": { "placeholders": { "n": { "type": "int" } } },
   "updateEverySeconds": "تحديث الموضع والإرسال كل {n} ثانية",
-  "@updateEverySeconds": { "placeholders": { "n": { "type": "int" } } }
+  "@updateEverySeconds": { "placeholders": { "n": { "type": "int" } } },
+  "errorLog": "سجل الأخطاء",
+  "viewLog": "عرض السجل",
+  "clearLog": "مسح السجل",
+  "copyLog": "نسخ",
+  "logEmpty": "السجل فارغ — لا توجد أخطاء مسجّلة.",
+  "copiedToClipboard": "تم النسخ إلى الحافظة."
 }
