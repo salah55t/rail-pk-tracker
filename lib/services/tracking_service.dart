@@ -64,7 +64,7 @@ Future<void> trackingServiceEntry(ServiceInstance service) async {
 Future<void> safeFatalStop(ServiceInstance service, Object cause) async {
   try {
     if (service is AndroidServiceInstance) {
-      await (service as AndroidServiceInstance).setForegroundNotificationInfo(
+      await service.setForegroundNotificationInfo(
         title: 'Rail PK Tracker',
         content: 'Tracking stopped: $cause',
       );

@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 /// Rail PK Tracker — real-time train chainage (PK) tracking on the
 /// Réghaïa → Tadjenant corridor. Snapping and PK computation run fully
 /// offline against the bundled OSM corridor. The UI is a black neon
@@ -5,7 +7,6 @@
 library;
 
 import 'dart:async';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';

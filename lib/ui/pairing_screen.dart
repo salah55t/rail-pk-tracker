@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 /// Pairing screen: generate an 8-char sender code (12 h TTL) or enter a code
 /// to watch the remote train. Requires Firebase config; otherwise shows the
 /// LOCAL-ONLY banner.

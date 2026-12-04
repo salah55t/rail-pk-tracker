@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 /// Neon corridor painter — the whole visual surface of the app:
 /// a black canvas, the Réghaïa → Tadjenant corridor drawn as a glowing
 /// neon-green rail line, station ticks with names along the line, and a

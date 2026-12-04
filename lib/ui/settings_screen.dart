@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 /// Settings: broadcast interval, PK offset, language, corridor info.
 library;
 

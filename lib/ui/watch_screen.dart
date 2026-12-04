@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 /// Watch mode: live view of the remote (sender) train via RTDB SSE stream,
 /// rendered on the same black neon-corridor view (no tiles, no network for
 /// the map itself).
