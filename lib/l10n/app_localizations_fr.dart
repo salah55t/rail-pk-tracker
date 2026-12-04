@@ -130,7 +130,19 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get backgroundRationale =>
-      'Pour continuer le suivi écran éteint, autorisez la localisation « tout le temps » dans la prochaine boîte de dialogue.';
+      'Pour continuer le suivi écran éteint, réglez la localisation sur « tout le temps » dans les infos de l\'application.';
+
+  @override
+  String startFailed(String reason) {
+    return 'Impossible de démarrer le suivi : $reason';
+  }
+
+  @override
+  String get allowAllTheTime =>
+      'Pour le suivi écran éteint, réglez la localisation sur « tout le temps » dans les infos de l\'application.';
+
+  @override
+  String get openSettings => 'Ouvrir les infos de l\'application';
 
   @override
   String get batteryHint =>

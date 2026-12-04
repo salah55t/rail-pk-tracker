@@ -71,7 +71,17 @@
   "watchMode": "Suivi du train",
   "accuracy": "Précision GPS",
   "permissionNeeded": "Autorisation de localisation requise",
-  "backgroundRationale": "Pour continuer le suivi écran éteint, autorisez la localisation « tout le temps » dans la prochaine boîte de dialogue.",
+  "backgroundRationale": "Pour continuer le suivi écran éteint, réglez la localisation sur « tout le temps » dans les infos de l'application.",
+  "startFailed": "Impossible de démarrer le suivi : {reason}",
+  "@startFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "allowAllTheTime": "Pour le suivi écran éteint, réglez la localisation sur « tout le temps » dans les infos de l'application.",
+  "openSettings": "Ouvrir les infos de l'application",
   "batteryHint": "Désactivez l'optimisation de batterie pour un suivi fiable en arrière-plan.",
   "ok": "OK",
   "cancel": "Annuler",

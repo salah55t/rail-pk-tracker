@@ -5,6 +5,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:rail_pk_tracker/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -25,60 +26,117 @@ class CorridorScreen extends ConsumerStatefulWidget {
 
 class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   bool _tracking = false;
+  bool _starting = false;
 
+  static const _permChannel =
+      MethodChannel('dz.railpk.rail_pk_tracker/permissions');
+
+  /// Ask Android 13+ for the POST_NOTIFICATIONS permission so the tracking
+  /// notification is visible. Never throws; returns true when granted or not
+  /// needed (older Android versions).
+  Future<bool> _requestNotificationPermission() async {
+    try {
+      final r = await _permChannel.invokeMethod<bool>('requestNotifications');
+      return r ?? true;
+    } catch (_) {
+      return true; // never block tracking on this
+    }
+  }
+
+  /// Ensures FINE location is granted. The background-location upgrade is
+  /// handled by sending the user to App info (requesting it in-place from a
+  /// second requestPermission() call is unreliable on Android 11+ and can
+  /// hang some OEM builds).
   Future<bool> _ensurePermissions() async {
-    var perm = await Geolocator.checkPermission();
+    LocationPermission perm;
+    try {
+      perm = await Geolocator.checkPermission();
+    } catch (_) {
+      return false;
+    }
     if (perm == LocationPermission.denied ||
         perm == LocationPermission.unableToDetermine) {
-      perm = await Geolocator.requestPermission();
+      try {
+        perm = await Geolocator.requestPermission();
+      } catch (_) {
+        return false;
+      }
     }
     if (perm == LocationPermission.denied ||
         perm == LocationPermission.deniedForever) {
       return false;
     }
-    // Two-step background permission: rationale dialog first.
-    if (perm == LocationPermission.whileInUse) {
-      if (!mounted) return false;
+    // Guidance only: if background access is missing, point to App info but
+    // still allow tracking to start (fine location covers on-screen use).
+    if (perm == LocationPermission.whileInUse && mounted) {
       final l = AppLocalizations.of(context)!;
       final goOn = await showDialog<bool>(
         context: context,
         builder: (_) => AlertDialog(
           backgroundColor: const Color(0xFF101010),
           title: Text(l.permissionNeeded),
-          content: Text(l.backgroundRationale),
+          content: Text(l.allowAllTheTime),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
                 child: Text(l.cancel)),
             FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: Text(l.ok)),
+                child: Text(l.openSettings)),
           ],
         ),
       );
-      if (goOn == true && mounted) {
-        await Geolocator.requestPermission();
+      if (goOn == true) {
+        await Geolocator.openAppSettings();
       }
     }
     return true;
   }
 
   Future<void> _toggleTracking() async {
+    if (_starting) return;
     final runner = ref.read(backgroundRunnerProvider);
+    final l = AppLocalizations.of(context)!;
     if (_tracking) {
-      await runner.stop();
+      try {
+        await runner.stop();
+      } catch (_) {}
       if (mounted) setState(() => _tracking = false);
       return;
     }
-    final ok = await _ensurePermissions();
-    if (!ok && mounted) {
-      final l = AppLocalizations.of(context)!;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l.permissionNeeded)));
-      return;
+    if (mounted) setState(() => _starting = true);
+    try {
+      final ok = await _ensurePermissions();
+      if (!ok) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(l.permissionNeeded)));
+        }
+        return;
+      }
+      // Android 13+: the FGS notification needs POST_NOTIFICATIONS granted.
+      await _requestNotificationPermission();
+      // Start the service; any plugin/OS failure surfaces as a message
+      // instead of a crash.
+      final err = await runner.configureAndStart();
+      if (!mounted) return;
+      if (err == null) {
+        setState(() => _tracking = true);
+      } else {
+        setState(() => _tracking = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(l.startFailed(err)),
+            backgroundColor: CorridorPainter.neonRed));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(l.startFailed(e.toString())),
+            backgroundColor: CorridorPainter.neonRed));
+      }
+    } finally {
+      if (mounted) setState(() => _starting = false);
     }
-    await runner.configureAndStart();
-    if (mounted) setState(() => _tracking = true);
   }
 
   String _statusText(String status, AppLocalizations l) {
@@ -177,9 +235,14 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         backgroundColor: _tracking ? CorridorPainter.neonRed : Colors.black,
         foregroundColor:
             _tracking ? Colors.black : CorridorPainter.neonGreen,
-        icon: Icon(_tracking ? Icons.stop : Icons.play_arrow),
+        icon: _starting
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2))
+            : Icon(_tracking ? Icons.stop : Icons.play_arrow),
         label: Text(_tracking ? l.stopTracking : l.startTracking),
-        onPressed: _toggleTracking,
+        onPressed: _starting ? null : _toggleTracking,
       ),
     );
   }

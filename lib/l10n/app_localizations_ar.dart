@@ -130,7 +130,19 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get backgroundRationale =>
-      'لمواصلة التتبع مع الشاشة مطفأة، اسمح بالموقع «دائماً» في النافذة التالية.';
+      'لمواصلة التتبع مع الشاشة مطفأة، اختر «السماح دائماً» للموقع في معلومات التطبيق.';
+
+  @override
+  String startFailed(String reason) {
+    return 'تعذّر بدء التتبع: $reason';
+  }
+
+  @override
+  String get allowAllTheTime =>
+      'للتتبع مع الشاشة مطفأة، اختر «السماح دائماً» للموقع في معلومات التطبيق.';
+
+  @override
+  String get openSettings => 'فتح معلومات التطبيق';
 
   @override
   String get batteryHint =>

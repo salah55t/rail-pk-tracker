@@ -1,13 +1,21 @@
 /// Foreground tracking pipeline that runs INSIDE the background-service
 /// isolate: GPS fixes every 20 s -> snapper -> notification update -> payload
 /// broadcast every 20 s (offline payloads go to the outbox).
+///
+/// CRASH HARDENING (the plugin's Dart `entrypoint` does NOT await the onStart
+/// callback, so any uncaught async error here escapes into the background
+/// engine and can kill the whole app process; after a process death the
+/// plugin's WatchdogReceiver respawns the service every 5 s -> crash loop that
+/// also kills the app on re-open). Therefore EVERY step below is wrapped and
+/// the isolate runs inside runZonedGuarded; a fatal init failure marks the
+/// service as manually stopped (stopSelf) which prevents the respawn loop.
 library;
 
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -23,12 +31,56 @@ import '../services/sync/rtdb_client.dart';
 import '../services/sync/session_sync_service.dart';
 import 'geo_utils.dart';
 
+/// Entry point of the background isolate (referenced by background_runner).
+///
+/// The plugin does not await this callback, so we own error containment here:
+/// zone guard + Flutter/Platform error handlers + fully guarded engine run.
+Future<void> trackingServiceEntry(ServiceInstance service) async {
+  // Error containment for the background engine (mirrors main()).
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    debugPrint('SERVICE FLUTTER ERROR: ${details.exceptionAsString()}');
+  };
+  PlatformDispatcher.instance.onError = (e, st) {
+    debugPrint('SERVICE UNCAUGHT ERROR: $e');
+    return true; // handled — never let it escape to the engine
+  };
+  await runZonedGuarded<Future<void>>(
+    () async {
+      final engine = TrackingEngine(service);
+      await engine.run();
+    },
+    (e, st) async {
+      debugPrint('SERVICE ZONE ERROR: $e');
+      // Fatal engine error: mark the service as manually stopped so the
+      // plugin's WatchdogReceiver stops respawning a crashing process.
+      await safeFatalStop(service, e);
+    },
+  );
+}
+
+/// Best-effort shutdown of a fatally wounded service isolate. Every call is
+/// guarded: nothing here may throw.
+Future<void> safeFatalStop(ServiceInstance service, Object cause) async {
+  try {
+    if (service is AndroidServiceInstance) {
+      await (service as AndroidServiceInstance).setForegroundNotificationInfo(
+        title: 'Rail PK Tracker',
+        content: 'Tracking stopped: $cause',
+      );
+    }
+  } catch (_) {}
+  try {
+    await service.stopSelf(); // Java side: isManuallyStopped=true, watchdog removed
+  } catch (_) {}
+}
+
 class TrackingEngine {
   final ServiceInstance service;
-  late CorridorData corridor;
-  late TrackSnapper snapper;
-  late OutboxQueue outbox;
-  late SessionSyncService sync;
+  CorridorData? corridor;
+  TrackSnapper? snapper;
+  OutboxQueue? outbox;
+  SessionSyncService? sync;
   Timer? _tickTimer;
   Timer? _broadcastTimer;
   StreamSubscription<Position>? _fixSub;
@@ -43,90 +95,177 @@ class TrackingEngine {
   static const updateIntervalS = 20;
 
   Future<void> run() async {
-    DartPluginRegistrant.ensureInitialized();
-    await Hive.initFlutter();
-    final prefs = await SharedPreferences.getInstance();
-    _deviceId = prefs.getString('device_id') ?? _newDeviceId(prefs);
-    final settingsSvc = SettingsService();
-    await settingsSvc.load();
-    _settings = settingsSvc.settings;
+    try {
+      DartPluginRegistrant.ensureInitialized();
+    } catch (e) {
+      debugPrint('ENGINE: plugin registrant failed: $e');
+    }
 
-    corridor = await CorridorData.loadFromAssets();
-    snapper = TrackSnapper(
-        corridor,
+    // Settings + device id (must succeed; degraded behaviour otherwise).
+    SharedPreferences prefs;
+    try {
+      await Hive.initFlutter();
+      prefs = await SharedPreferences.getInstance();
+      _deviceId = prefs.getString('device_id') ?? _newDeviceId(prefs);
+      final settingsSvc = SettingsService();
+      await settingsSvc.load();
+      _settings = settingsSvc.settings;
+      _settingsSvc = settingsSvc;
+    } catch (e) {
+      debugPrint('ENGINE: prefs/settings init failed: $e');
+    }
+
+    // Corridor + snapper (core feature; assets are bundled so this should
+    // always work, but never let a failure escape).
+    try {
+      corridor = await CorridorData.loadFromAssets();
+      snapper = TrackSnapper(
+        corridor!,
         cfg: SnapperConfig(
           // with a 20 s fix cadence the dead-reckoning (ESTIMATED) state must
           // not kick in between fixes: only after 1.5x the cadence.
           deadReckonKickInS: updateIntervalS * 1.5,
-        ));
-    outbox = await OutboxQueue.open(() => _deviceId);
+        ),
+      );
+    } catch (e) {
+      debugPrint('ENGINE: corridor load failed: $e');
+    }
 
-    final cfg = await FirebaseConfig.load();
-    sync = SessionSyncService(
-        client: RtdbClient(cfg), settings: settingsSvc, outbox: outbox, deviceId: _deviceId);
-    sync.startFlushLoop();
+    // Offline outbox.
+    try {
+      outbox = await OutboxQueue.open(() => _deviceId);
+    } catch (e) {
+      debugPrint('ENGINE: outbox open failed: $e');
+    }
+
+    // Optional cloud sync — must never break tracking.
+    try {
+      final cfg = await FirebaseConfig.load();
+      if (outbox != null && _settingsSvc != null) {
+        sync = SessionSyncService(
+            client: RtdbClient(cfg),
+            settings: _settingsSvc!,
+            outbox: outbox!,
+            deviceId: _deviceId);
+        sync!.startFlushLoop();
+      }
+    } catch (e) {
+      debugPrint('ENGINE: sync init failed: $e');
+    }
 
     service.on('stop').listen((_) async {
-      await _fixSub?.cancel();
-      _tickTimer?.cancel();
-      _broadcastTimer?.cancel();
-      sync.stopFlushLoop();
-      await service.stopSelf();
+      await _shutdown();
     });
     service.on('SETTINGS_UPDATED').listen((event) async {
-      await settingsSvc.load();
-      _settings = settingsSvc.settings;
-      _restartBroadcastTimer();
+      try {
+        await _settingsSvc?.load();
+        if (_settingsSvc != null) _settings = _settingsSvc!.settings;
+        _restartBroadcastTimer();
+      } catch (_) {}
     });
 
+    // 1 s snapping tick — guarded so one bad tick never kills the engine.
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      final r = snapper.tick(DateTime.now().millisecondsSinceEpoch);
-      _last = r;
-      _pushState(r);
+      try {
+        final s = snapper;
+        if (s == null) return;
+        final r = s.tick(DateTime.now().millisecondsSinceEpoch);
+        _last = r;
+        _pushState(r);
+      } catch (e, st) {
+        debugPrint('ENGINE: tick failed: $e\n$st');
+      }
     });
 
-    await _ensurePermissions();
-    _fixSub = Geolocator.getPositionStream(
-      locationSettings: AndroidSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 0,
-        intervalDuration: const Duration(seconds: updateIntervalS),
-      ),
-    ).listen(_onFix, onError: (_) {});
+    // Permission state is REPORTED only: requesting permissions from a
+    // service isolate (no Activity) is unsafe. The UI has already granted
+    // location before the service was started.
+    await _reportPermissions();
+
+    // GPS stream — a failure here is non-fatal; the snapper still runs and
+    // the UI shows NO_FIX.
+    try {
+      _fixSub = Geolocator.getPositionStream(
+        locationSettings: AndroidSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 0,
+          intervalDuration: const Duration(seconds: updateIntervalS),
+        ),
+      ).listen(_onFix, onError: (Object e) {
+        debugPrint('ENGINE: fix stream error: $e');
+      }, cancelOnError: false);
+    } catch (e) {
+      debugPrint('ENGINE: fix stream setup failed: $e');
+    }
 
     _restartBroadcastTimer();
     await _updateNotification();
   }
 
-  void _restartBroadcastTimer() {
+  SettingsService? _settingsSvc;
+
+  Future<void> _shutdown() async {
+    try {
+      await _fixSub?.cancel();
+    } catch (_) {}
+    _tickTimer?.cancel();
     _broadcastTimer?.cancel();
-    _broadcastTimer = Timer.periodic(
-        Duration(seconds: _settings.broadcastIntervalSec), (_) => _broadcast());
+    try {
+      sync?.stopFlushLoop();
+    } catch (_) {}
+    try {
+      await service.stopSelf();
+    } catch (_) {}
   }
 
-  Future<void> _ensurePermissions() async {
-    var perm = await Geolocator.checkPermission();
-    if (perm == LocationPermission.denied) {
-      perm = await Geolocator.requestPermission();
+  /// Report the current permission/location-service state to the UI without
+  /// ever requesting anything from the background isolate.
+  Future<void> _reportPermissions() async {
+    try {
+      final perm = await Geolocator.checkPermission();
+      service.invoke('PERMISSION_STATE', {
+        'permission': perm.name,
+        'serviceEnabled': await Geolocator.isLocationServiceEnabled(),
+      });
+    } catch (e) {
+      debugPrint('ENGINE: permission check failed: $e');
     }
-    service.invoke('PERMISSION_STATE', {
-      'permission': perm.name,
-      'serviceEnabled': await Geolocator.isLocationServiceEnabled(),
+  }
+
+  void _restartBroadcastTimer() {
+    _broadcastTimer?.cancel();
+    _broadcastTimer =
+        Timer.periodic(Duration(seconds: _settings.broadcastIntervalSec), (_) {
+      _guardedBroadcast();
     });
   }
 
+  Future<void> _guardedBroadcast() async {
+    try {
+      await _broadcast();
+    } catch (e) {
+      debugPrint('ENGINE: broadcast failed: $e');
+    }
+  }
+
   void _onFix(Position p) {
-    final fix = SnapFix(
-      lat: p.latitude,
-      lon: p.longitude,
-      accuracyM: p.accuracy,
-      speedMs: p.speed >= 0 ? p.speed : 0,
-      timestampMs: p.timestamp.millisecondsSinceEpoch,
-    );
-    _lastSpeedKmh = _speedFor(fix);
-    final r = snapper.process(fix);
-    _last = r;
-    _pushState(r);
+    try {
+      final fix = SnapFix(
+        lat: p.latitude,
+        lon: p.longitude,
+        accuracyM: p.accuracy,
+        speedMs: p.speed >= 0 ? p.speed : 0,
+        timestampMs: p.timestamp.millisecondsSinceEpoch,
+      );
+      _lastSpeedKmh = _speedFor(fix);
+      final s = snapper;
+      if (s == null) return;
+      final r = s.process(fix);
+      _last = r;
+      _pushState(r);
+    } catch (e) {
+      debugPrint('ENGINE: onFix failed: $e');
+    }
   }
 
   /// Speed for the HUD: prefer the GPS Doppler speed when the receiver
@@ -150,31 +289,44 @@ class TrackingEngine {
   (List<double>, int)? _prevRaw;
 
   void _pushState(SnapResult r) {
-    service.invoke('SNAP_STATE', _stateToMap(r));
+    try {
+      service.invoke('SNAP_STATE', _stateToMap(r));
+    } catch (e) {
+      debugPrint('ENGINE: pushState failed: $e');
+    }
   }
 
-  Map<String, dynamic> _stateToMap(SnapResult r) => {
-        'status': r.status.name,
-        'info': r.info,
-        'pk_m': r.pkM,
-        'pk_formatted': formatPk(r.pkM + _settings.pkOffsetM),
-        'offset_m': r.offsetM,
-        'estimated': r.estimated,
-        'direction': r.direction.name,
-        'raw_lat': r.lastRawLat,
-        'raw_lon': r.lastRawLon,
-        'accuracy_m': r.lastAccuracyM,
-        'snapped_lat': corridor.pkToLatLng(r.pkM)[0],
-        'snapped_lon': corridor.pkToLatLng(r.pkM)[1],
-        'speed_kmh': _lastSpeedKmh,
-        'eta_min': _etaMin(r),
-        'next_station': r.nextStation?.name ?? '',
-        'next_station_ar': r.nextStation?.nameAr ?? '',
-        'next_station_pk_m': r.nextStation?.pkM ?? 0,
-        'distance_to_next_km': r.distanceToNextKm,
-        'queued': outbox.length,
-        'timestamp': r.timestampMs,
-      };
+  Map<String, dynamic> _stateToMap(SnapResult r) {
+    final c = corridor;
+    List<double> snapped = const [0.0, 0.0];
+    if (c != null) {
+      try {
+        snapped = c.pkToLatLng(r.pkM);
+      } catch (_) {}
+    }
+    return {
+      'status': r.status.name,
+      'info': r.info,
+      'pk_m': r.pkM,
+      'pk_formatted': formatPk(r.pkM + _settings.pkOffsetM),
+      'offset_m': r.offsetM,
+      'estimated': r.estimated,
+      'direction': r.direction.name,
+      'raw_lat': r.lastRawLat,
+      'raw_lon': r.lastRawLon,
+      'accuracy_m': r.lastAccuracyM,
+      'snapped_lat': snapped[0],
+      'snapped_lon': snapped[1],
+      'speed_kmh': _lastSpeedKmh,
+      'eta_min': _etaMin(r),
+      'next_station': r.nextStation?.name ?? '',
+      'next_station_ar': r.nextStation?.nameAr ?? '',
+      'next_station_pk_m': r.nextStation?.pkM ?? 0,
+      'distance_to_next_km': r.distanceToNextKm,
+      'queued': outbox?.length ?? 0,
+      'timestamp': r.timestampMs,
+    };
+  }
 
   double _lastSpeedKmh = 0;
 
@@ -187,12 +339,21 @@ class TrackingEngine {
   Future<void> _broadcast() async {
     final r = _last;
     if (r == null || r.lastRawLat == 0) return;
-    final snapped = corridor.pkToLatLng(r.pkM);
+    final c = corridor;
+    if (c == null) return;
+    final out = outbox;
+    final snc = sync;
+    List<double> snapped;
+    try {
+      snapped = c.pkToLatLng(r.pkM);
+    } catch (_) {
+      snapped = const [0.0, 0.0];
+    }
     _seq++;
     final now = DateTime.now().millisecondsSinceEpoch;
     final online = await _probeOnline();
     final payload = Payload(
-      sessionId: sync.sessionId.isEmpty ? _deviceId : sync.sessionId,
+      sessionId: (snc?.sessionId ?? '').isEmpty ? _deviceId : snc!.sessionId,
       deviceId: _deviceId,
       seq: _seq,
       corridor: 'RE_GHAIa_TADJENANET',
@@ -223,18 +384,25 @@ class TrackingEngine {
       fixTimestampUtc: r.timestampMs,
       sentTimestampUtc: now,
     );
-    await sync.broadcast(payload.toJson(), online);
+    if (snc == null || out == null) {
+      // No sync stack (init failed): skip broadcasting entirely.
+      return;
+    }
+    await snc.broadcast(payload.toJson(), online);
     if (!online) {
       // remember seq state even when offline
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt('last_seq', _seq);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('last_seq', _seq);
+      } catch (_) {}
     }
     await _updateNotification();
   }
 
   Future<bool> _probeOnline() async {
     try {
-      final s = await Socket.connect('1.1.1.1', 53, timeout: const Duration(seconds: 3));
+      final s = await Socket.connect('1.1.1.1', 53,
+          timeout: const Duration(seconds: 3));
       s.destroy();
       return true;
     } catch (_) {
@@ -263,10 +431,4 @@ class TrackingEngine {
     prefs.setString('device_id', id);
     return id;
   }
-}
-
-/// Entry point of the background isolate (referenced by background_runner).
-Future<void> trackingServiceEntry(ServiceInstance service) async {
-  final engine = TrackingEngine(service);
-  await engine.run();
 }

@@ -47,3 +47,9 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Used by MainActivity for ActivityCompat/ContextCompat (notification
+    // permission request on Android 13+).
+    implementation("androidx.core:core-ktx:1.13.1")
+}

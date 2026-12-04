@@ -41,7 +41,17 @@
   "watchMode": "Watching train",
   "accuracy": "GPS accuracy",
   "permissionNeeded": "Location permission required",
-  "backgroundRationale": "To keep tracking while the screen is off, allow location all the time on the next dialog.",
+  "backgroundRationale": "To keep tracking while the screen is off, allow location all the time in App info.",
+  "startFailed": "Could not start tracking: {reason}",
+  "@startFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "allowAllTheTime": "For tracking while the screen is off, set location to “All the time” in App info.",
+  "openSettings": "Open App info",
   "batteryHint": "Disable battery optimization for reliable background tracking.",
   "ok": "OK",
   "cancel": "Cancel",

@@ -319,8 +319,26 @@ abstract class AppLocalizations {
   /// No description provided for @backgroundRationale.
   ///
   /// In en, this message translates to:
-  /// **'To keep tracking while the screen is off, allow location all the time on the next dialog.'**
+  /// **'To keep tracking while the screen is off, allow location all the time in App info.'**
   String get backgroundRationale;
+
+  /// No description provided for @startFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start tracking: {reason}'**
+  String startFailed(String reason);
+
+  /// No description provided for @allowAllTheTime.
+  ///
+  /// In en, this message translates to:
+  /// **'For tracking while the screen is off, set location to “All the time” in App info.'**
+  String get allowAllTheTime;
+
+  /// No description provided for @openSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open App info'**
+  String get openSettings;
 
   /// No description provided for @batteryHint.
   ///

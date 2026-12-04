@@ -130,7 +130,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backgroundRationale =>
-      'To keep tracking while the screen is off, allow location all the time on the next dialog.';
+      'To keep tracking while the screen is off, allow location all the time in App info.';
+
+  @override
+  String startFailed(String reason) {
+    return 'Could not start tracking: $reason';
+  }
+
+  @override
+  String get allowAllTheTime =>
+      'For tracking while the screen is off, set location to “All the time” in App info.';
+
+  @override
+  String get openSettings => 'Open App info';
 
   @override
   String get batteryHint =>
