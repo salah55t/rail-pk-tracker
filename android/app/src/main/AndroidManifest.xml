@@ -21,6 +21,13 @@
         android:label="Rail PK Tracker"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+
+        <!-- Force the Skia renderer: Impeller's Vulkan backend crashes on
+             some devices a second after launch in release mode. -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

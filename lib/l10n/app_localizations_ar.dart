@@ -162,4 +162,17 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get notPaired => 'غير مقترن';
+
+  @override
+  String get etaToNext => 'الوصول للمحطة التالية';
+
+  @override
+  String etaMinutes(int n) {
+    return '≈ $n د';
+  }
+
+  @override
+  String updateEverySeconds(int n) {
+    return 'تحديث الموضع والإرسال كل $n ثانية';
+  }
 }

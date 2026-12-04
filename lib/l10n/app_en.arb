@@ -51,5 +51,10 @@
   "corridor": "Rail line (OSM)",
   "waitingGps": "Waiting for GPS fixes…",
   "dataUnknown": "–",
-  "notPaired": "Not paired yet"
+  "notPaired": "Not paired yet",
+  "etaToNext": "Time to next station",
+  "etaMinutes": "≈ {n} min",
+  "@etaMinutes": { "placeholders": { "n": { "type": "int" } } },
+  "updateEverySeconds": "Position update and broadcast every {n} s",
+  "@updateEverySeconds": { "placeholders": { "n": { "type": "int" } } }
 }

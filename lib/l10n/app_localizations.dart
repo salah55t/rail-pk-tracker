@@ -381,6 +381,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not paired yet'**
   String get notPaired;
+
+  /// No description provided for @etaToNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Time to next station'**
+  String get etaToNext;
+
+  /// No description provided for @etaMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'≈ {n} min'**
+  String etaMinutes(int n);
+
+  /// No description provided for @updateEverySeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'Position update and broadcast every {n} s'**
+  String updateEverySeconds(int n);
 }
 
 class _AppLocalizationsDelegate

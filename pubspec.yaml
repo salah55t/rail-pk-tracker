@@ -19,12 +19,8 @@ dependencies:
   # Positioning
   geolocator: ^13.0.4
 
-  # Foreground service (1 Hz sampling while screen is off)
+  # Foreground service (position sampling while screen is off)
   flutter_background_service: ^5.1.0
-
-  # Map
-  flutter_map: ^7.0.2
-  latlong2: ^0.9.1
 
   # Sync / persistence
   http: ^1.2.2

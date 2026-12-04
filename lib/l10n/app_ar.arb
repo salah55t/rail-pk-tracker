@@ -51,5 +51,10 @@
   "corridor": "خط السكة (OSM)",
   "waitingGps": "في انتظار إشارات GPS…",
   "dataUnknown": "–",
-  "notPaired": "غير مقترن"
+  "notPaired": "غير مقترن",
+  "etaToNext": "الوصول للمحطة التالية",
+  "etaMinutes": "≈ {n} د",
+  "@etaMinutes": { "placeholders": { "n": { "type": "int" } } },
+  "updateEverySeconds": "تحديث الموضع والإرسال كل {n} ثانية",
+  "@updateEverySeconds": { "placeholders": { "n": { "type": "int" } } }
 }

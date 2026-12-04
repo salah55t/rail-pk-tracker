@@ -14,23 +14,53 @@
   "directionStopped": "À l'arrêt",
   "nextStation": "Prochaine gare",
   "distanceToNext": "à {km} km",
-  "@distanceToNext": { "placeholders": { "km": { "type": "String" } } },
+  "@distanceToNext": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
   "startTracking": "Démarrer le suivi",
   "stopTracking": "Arrêter le suivi",
   "broadcastInterval": "Intervalle d'émission",
   "minutes": "{n} min",
-  "@minutes": { "placeholders": { "n": { "type": "int" } } },
+  "@minutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "settings": "Paramètres",
   "pairing": "Appairage & suivi",
   "language": "Langue",
   "corridorInfo": "Corridor : Réghaïa → Tadjenant",
   "corridorLength": "Longueur (OSM) : {km} km",
-  "@corridorLength": { "placeholders": { "km": { "type": "String" } } },
+  "@corridorLength": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
   "stationCount": "Gares sur la ligne : {n}",
-  "@stationCount": { "placeholders": { "n": { "type": "int" } } },
+  "@stationCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "pkOffset": "Décalage PK (chaînage SNTF absolu de Réghaïa, mètres)",
   "queuedPackets": "File hors-ligne : {n} paquets",
-  "@queuedPackets": { "placeholders": { "n": { "type": "int" } } },
+  "@queuedPackets": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "syncDisabled": "Sync non configurée (mode LOCAL-UNIQUE). Ajoutez les clés Firebase dans assets/firebase_config.json.",
   "syncActive": "Sync active",
   "syncQueued": "Hors ligne – paquets en file",
@@ -51,5 +81,22 @@
   "corridor": "Ligne ferroviaire (OSM)",
   "waitingGps": "En attente des fixes GPS…",
   "dataUnknown": "–",
-  "notPaired": "Non appairé"
+  "notPaired": "Non appairé",
+  "etaToNext": "Arrivée à la gare suivante",
+  "etaMinutes": "≈ {n} min",
+  "@etaMinutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "updateEverySeconds": "Mise à jour et envoi toutes les {n} s",
+  "@updateEverySeconds": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

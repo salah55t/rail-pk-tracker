@@ -162,4 +162,17 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get notPaired => 'Non appairé';
+
+  @override
+  String get etaToNext => 'Arrivée à la gare suivante';
+
+  @override
+  String etaMinutes(int n) {
+    return '≈ $n min';
+  }
+
+  @override
+  String updateEverySeconds(int n) {
+    return 'Mise à jour et envoi toutes les $n s';
+  }
 }

@@ -65,18 +65,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(height: 8),
           SegmentedButton<int>(
             segments: const [
-              ButtonSegment(value: 1, label: Text('1')),
-              ButtonSegment(value: 2, label: Text('2')),
-              ButtonSegment(value: 5, label: Text('5')),
-              ButtonSegment(value: 10, label: Text('10')),
+              ButtonSegment(value: 20, label: Text('20 s')),
+              ButtonSegment(value: 60, label: Text('1 m')),
+              ButtonSegment(value: 300, label: Text('5 m')),
+              ButtonSegment(value: 600, label: Text('10 m')),
             ],
-            selected: {current.broadcastIntervalMin},
+            selected: {current.broadcastIntervalSec},
             onSelectionChanged: (sel) async {
               await settingsSvc
-                  .update(current.copyWith(broadcastIntervalMin: sel.first));
+                  .update(current.copyWith(broadcastIntervalSec: sel.first));
               await ref.read(backgroundRunnerProvider).notifySettingsChanged();
             },
           ),
+          const SizedBox(height: 8),
+          Text(l.updateEverySeconds(current.broadcastIntervalSec),
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
           const SizedBox(height: 20),
           Text(l.pkOffset, style: const TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),

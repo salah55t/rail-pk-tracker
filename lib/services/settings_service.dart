@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AppSettings {
-  final int broadcastIntervalMin; // 1 | 2 | 5 | 10
+  final int broadcastIntervalSec; // 20 | 60 | 300 | 600
   final double pkOffsetM; // absolute SNTF chainage of PK 0+000 (Réghaïa)
   final String languageCode; // ar | fr | en
   final String? pairingCode;
@@ -14,7 +14,7 @@ class AppSettings {
   final bool backgroundTrackingEnabled;
 
   const AppSettings({
-    this.broadcastIntervalMin = 1,
+    this.broadcastIntervalSec = 20,
     this.pkOffsetM = 0,
     this.languageCode = 'ar',
     this.pairingCode,
@@ -24,7 +24,7 @@ class AppSettings {
   });
 
   AppSettings copyWith({
-    int? broadcastIntervalMin,
+    int? broadcastIntervalSec,
     double? pkOffsetM,
     String? languageCode,
     String? Function()? pairingCode,
@@ -33,7 +33,8 @@ class AppSettings {
     bool? backgroundTrackingEnabled,
   }) =>
       AppSettings(
-        broadcastIntervalMin: broadcastIntervalMin ?? this.broadcastIntervalMin,
+        broadcastIntervalSec:
+            broadcastIntervalSec ?? this.broadcastIntervalSec,
         pkOffsetM: pkOffsetM ?? this.pkOffsetM,
         languageCode: languageCode ?? this.languageCode,
         pairingCode: pairingCode != null ? pairingCode() : this.pairingCode,
@@ -46,7 +47,8 @@ class AppSettings {
 }
 
 class SettingsService extends ChangeNotifier {
-  static const _kInterval = 'broadcast_interval_min';
+  static const _kIntervalSec = 'broadcast_interval_sec';
+  static const _kIntervalMinLegacy = 'broadcast_interval_min';
   static const _kOffset = 'pk_offset_m';
   static const _kLang = 'language_code';
   static const _kPairingCode = 'pairing_code';
@@ -61,8 +63,12 @@ class SettingsService extends ChangeNotifier {
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     final p = _prefs!;
+    // Cadence in seconds (default 20 s). Migrate the legacy minutes key.
+    final legacyMin = p.getInt(_kIntervalMinLegacy);
+    final sec = p.getInt(_kIntervalSec) ??
+        (legacyMin != null && legacyMin > 0 ? legacyMin * 60 : 20);
     _current = AppSettings(
-      broadcastIntervalMin: p.getInt(_kInterval) ?? 1,
+      broadcastIntervalSec: sec,
       pkOffsetM: p.getDouble(_kOffset) ?? 0,
       languageCode: p.getString(_kLang) ?? 'ar',
       pairingCode: p.getString(_kPairingCode),
@@ -77,7 +83,8 @@ class SettingsService extends ChangeNotifier {
     _current = next;
     final p = _prefs;
     if (p != null) {
-      await p.setInt(_kInterval, next.broadcastIntervalMin);
+      await p.setInt(_kIntervalSec, next.broadcastIntervalSec);
+      await p.remove(_kIntervalMinLegacy);
       await p.setDouble(_kOffset, next.pkOffsetM);
       await p.setString(_kLang, next.languageCode);
       if (next.pairingCode == null) {

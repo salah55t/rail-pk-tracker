@@ -38,6 +38,10 @@ class SnapperConfig {
   final double windowM;
   final int offTrackStrikes;
   final int deadReckonMaxS;
+  /// Seconds without a fix before the ESTIMATED (dead-reckoning) state kicks
+  /// in. Must exceed the expected fix cadence: with a 20 s update interval
+  /// set it to ~30 s so normal inter-fix ticks stay ON_TRACK.
+  final double deadReckonKickInS;
   final double antiJumpBufferM;
   final double minBearingSpeedMs;
   final double bearingGuardDeg;
@@ -52,6 +56,7 @@ class SnapperConfig {
     this.windowM = 2000,
     this.offTrackStrikes = 3,
     this.deadReckonMaxS = 120,
+    this.deadReckonKickInS = 2.0,
     this.antiJumpBufferM = 150,
     this.minBearingSpeedMs = 5 / 3.6,
     this.bearingGuardDeg = 100,
@@ -238,7 +243,7 @@ class TrackSnapper {
     if (_lastPk == null) return _result(TrackStatus.noFix);
     final sinceFixS = (nowMs - _lastFixTs) / 1000.0;
     if (_status == TrackStatus.onTrack || _status == TrackStatus.stopped) {
-      if (sinceFixS > 2.0) {
+      if (sinceFixS > config.deadReckonKickInS) {
         if (sinceFixS <= config.deadReckonMaxS && _lastSpeedMs > 0.3) {
           _status = TrackStatus.estimated;
           _estimated = true;

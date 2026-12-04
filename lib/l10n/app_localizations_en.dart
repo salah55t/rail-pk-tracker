@@ -162,4 +162,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get notPaired => 'Not paired yet';
+
+  @override
+  String get etaToNext => 'Time to next station';
+
+  @override
+  String etaMinutes(int n) {
+    return '≈ $n min';
+  }
+
+  @override
+  String updateEverySeconds(int n) {
+    return 'Position update and broadcast every $n s';
+  }
 }

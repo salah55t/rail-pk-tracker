@@ -1,6 +1,6 @@
 /// Foreground tracking pipeline that runs INSIDE the background-service
-/// isolate: 1 Hz fixes -> snapper -> notification update (15 s) -> payload
-/// broadcast at the configured interval (offline payloads go to the outbox).
+/// isolate: GPS fixes every 20 s -> snapper -> notification update -> payload
+/// broadcast every 20 s (offline payloads go to the outbox).
 library;
 
 import 'dart:async';
@@ -39,6 +39,9 @@ class TrackingEngine {
 
   TrackingEngine(this.service);
 
+  /// Position/broadcast cadence (default 20 s per product request).
+  static const updateIntervalS = 20;
+
   Future<void> run() async {
     DartPluginRegistrant.ensureInitialized();
     await Hive.initFlutter();
@@ -49,7 +52,13 @@ class TrackingEngine {
     _settings = settingsSvc.settings;
 
     corridor = await CorridorData.loadFromAssets();
-    snapper = TrackSnapper(corridor);
+    snapper = TrackSnapper(
+        corridor,
+        cfg: SnapperConfig(
+          // with a 20 s fix cadence the dead-reckoning (ESTIMATED) state must
+          // not kick in between fixes: only after 1.5x the cadence.
+          deadReckonKickInS: updateIntervalS * 1.5,
+        ));
     outbox = await OutboxQueue.open(() => _deviceId);
 
     final cfg = await FirebaseConfig.load();
@@ -81,7 +90,7 @@ class TrackingEngine {
       locationSettings: AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 0,
-        intervalDuration: Duration(seconds: 1),
+        intervalDuration: const Duration(seconds: updateIntervalS),
       ),
     ).listen(_onFix, onError: (_) {});
 
@@ -92,7 +101,7 @@ class TrackingEngine {
   void _restartBroadcastTimer() {
     _broadcastTimer?.cancel();
     _broadcastTimer = Timer.periodic(
-        Duration(minutes: _settings.broadcastIntervalMin), (_) => _broadcast());
+        Duration(seconds: _settings.broadcastIntervalSec), (_) => _broadcast());
   }
 
   Future<void> _ensurePermissions() async {
@@ -114,11 +123,31 @@ class TrackingEngine {
       speedMs: p.speed >= 0 ? p.speed : 0,
       timestampMs: p.timestamp.millisecondsSinceEpoch,
     );
-    _lastSpeedKmh = fix.speedMs * 3.6;
+    _lastSpeedKmh = _speedFor(fix);
     final r = snapper.process(fix);
     _last = r;
     _pushState(r);
   }
+
+  /// Speed for the HUD: prefer the GPS Doppler speed when the receiver
+  /// reports one; otherwise derive it from the distance moved between
+  /// consecutive fixes divided by the elapsed time (the "speed based on the
+  /// 20 s update cadence").
+  double _speedFor(SnapFix fix) {
+    final gps = fix.speedMs * 3.6;
+    final prev = _prevRaw;
+    if (gps > 0.5 || prev == null || fix.timestampMs <= prev.$2) {
+      return gps;
+    }
+    final dtS = (fix.timestampMs - prev.$2) / 1000.0;
+    final distM = haversineM(prev.$1[0], prev.$1[1], fix.lat, fix.lon);
+    final derived = distM / dtS * 3.6;
+    // light smoothing between cadence updates
+    _prevRaw = ([fix.lat, fix.lon], fix.timestampMs);
+    return _lastSpeedKmh * 0.4 + derived * 0.6;
+  }
+
+  (List<double>, int)? _prevRaw;
 
   void _pushState(SnapResult r) {
     service.invoke('SNAP_STATE', _stateToMap(r));
@@ -138,6 +167,7 @@ class TrackingEngine {
         'snapped_lat': corridor.pkToLatLng(r.pkM)[0],
         'snapped_lon': corridor.pkToLatLng(r.pkM)[1],
         'speed_kmh': _lastSpeedKmh,
+        'eta_min': _etaMin(r),
         'next_station': r.nextStation?.name ?? '',
         'next_station_ar': r.nextStation?.nameAr ?? '',
         'next_station_pk_m': r.nextStation?.pkM ?? 0,
@@ -147,6 +177,12 @@ class TrackingEngine {
       };
 
   double _lastSpeedKmh = 0;
+
+  /// ETA to the next station in minutes (speed over the 20 s cadence).
+  double _etaMin(SnapResult r) {
+    if (_lastSpeedKmh <= 2 || r.distanceToNextKm <= 0) return 0;
+    return r.distanceToNextKm / _lastSpeedKmh * 60;
+  }
 
   Future<void> _broadcast() async {
     final r = _last;
