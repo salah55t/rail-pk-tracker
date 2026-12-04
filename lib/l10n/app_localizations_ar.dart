@@ -1,0 +1,165 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Arabic (`ar`).
+class AppLocalizationsAr extends AppLocalizations {
+  AppLocalizationsAr([String locale = 'ar']) : super(locale);
+
+  @override
+  String get appName => 'متتبع أعمدة السكة';
+
+  @override
+  String get pkLabel => 'عمود الكيلومتر (PK)';
+
+  @override
+  String get speedLabel => 'السرعة';
+
+  @override
+  String get statusOnTrack => 'على السكة';
+
+  @override
+  String get statusOffTrack => 'خارج السكة';
+
+  @override
+  String get statusEstimated => 'تقدير (نفق)';
+
+  @override
+  String get statusLowAccuracy => 'دقة GPS ضعيفة';
+
+  @override
+  String get statusNoFix => 'لا توجد إشارة GPS';
+
+  @override
+  String get statusStopped => 'متوقف';
+
+  @override
+  String get directionEast => 'اتجاه شرقي (نحو تاجنانت)';
+
+  @override
+  String get directionWest => 'اتجاه غربي (نحو الرغاية)';
+
+  @override
+  String get directionStopped => 'متوقف';
+
+  @override
+  String get nextStation => 'المحطة التالية';
+
+  @override
+  String distanceToNext(String km) {
+    return 'على بُعد $km كم';
+  }
+
+  @override
+  String get startTracking => 'بدء التتبع';
+
+  @override
+  String get stopTracking => 'إيقاف التتبع';
+
+  @override
+  String get broadcastInterval => 'فترة الإرسال';
+
+  @override
+  String minutes(int n) {
+    return '$n دقيقة';
+  }
+
+  @override
+  String get settings => 'الإعدادات';
+
+  @override
+  String get pairing => 'الاقتران والمتابعة';
+
+  @override
+  String get language => 'اللغة';
+
+  @override
+  String get corridorInfo => 'الممر: الرغاية ← تاجنانت';
+
+  @override
+  String corridorLength(String km) {
+    return 'الطول (OSM): $km كم';
+  }
+
+  @override
+  String stationCount(int n) {
+    return 'المحطات على الخط: $n';
+  }
+
+  @override
+  String get pkOffset =>
+      'إزاحة PK (العمود المطلق لـ SNTF عند الرغاية، بالأمتار)';
+
+  @override
+  String queuedPackets(int n) {
+    return 'قائمة عدم الاتصال: $n حزمة';
+  }
+
+  @override
+  String get syncDisabled =>
+      'المزامنة غير مهيأة (وضع محلي فقط). أضف مفاتيح Firebase في assets/firebase_config.json.';
+
+  @override
+  String get syncActive => 'المزامنة نشطة';
+
+  @override
+  String get syncQueued => 'غير متصل – الحزم في القائمة';
+
+  @override
+  String get yourCode => 'رمز الاقتران الخاص بك (صالح 12 ساعة)';
+
+  @override
+  String get generateCode => 'إنشاء رمز اقتران';
+
+  @override
+  String get enterCode => 'أدخل رمز المُرسل للمتابعة';
+
+  @override
+  String get watch => 'متابعة';
+
+  @override
+  String get watchMode => 'متابعة القطار';
+
+  @override
+  String get accuracy => 'دقة GPS';
+
+  @override
+  String get permissionNeeded => 'إذن الموقع مطلوب';
+
+  @override
+  String get backgroundRationale =>
+      'لمواصلة التتبع مع الشاشة مطفأة، اسمح بالموقع «دائماً» في النافذة التالية.';
+
+  @override
+  String get batteryHint =>
+      'أوقف تحسين البطارية لهذا التطبيق لتتبع موثوق في الخلفية.';
+
+  @override
+  String get ok => 'حسناً';
+
+  @override
+  String get cancel => 'إلغاء';
+
+  @override
+  String get save => 'حفظ';
+
+  @override
+  String get rawPosition => 'GPS الخام';
+
+  @override
+  String get snappedPosition => 'الموضع المُلصق على السكة';
+
+  @override
+  String get corridor => 'خط السكة (OSM)';
+
+  @override
+  String get waitingGps => 'في انتظار إشارات GPS…';
+
+  @override
+  String get dataUnknown => '–';
+
+  @override
+  String get notPaired => 'غير مقترن';
+}

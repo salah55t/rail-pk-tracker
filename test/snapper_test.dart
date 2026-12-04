@@ -1,0 +1,141 @@
+import 'dart:math' as math;
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:rail_pk_tracker/models/corridor.dart';
+import 'package:rail_pk_tracker/models/train_state.dart';
+import 'package:rail_pk_tracker/services/snapper.dart';
+
+/// Builds a synthetic straight corridor running south -> north (westbound is
+/// decreasing PK, eastbound increasing PK) around lon 4.6, lat 36.40..36.50.
+CorridorData syntheticCorridor() {
+  final coords = <List<double>>[];
+  for (var i = 0; i < 2000; i++) {
+    coords.add([36.40 + i * 0.0005, 4.60]);
+  }
+  final cum = <double>[0.0];
+  for (var i = 1; i < coords.length; i++) {
+    final dLat = 0.0005;
+    cum.add(cum.last + dLat * 111194.9);
+  }
+  return CorridorData.build(
+    coords: coords,
+    cum: cum,
+    stations: const [],
+    generatedAtUtc: 'test',
+    source: 'synthetic',
+  );
+}
+
+SnapFix fixAt(CorridorData c, double pk, {double acc = 8, double speedMs = 0, required int ts, double lateralM = 0, double alongM = 0}) {
+  final ll = c.pkToLatLng(pk + alongM);
+  // lateral offset is EAST-WEST (perpendicular to this north-south corridor)
+  final dLon = lateralM / (111194.9 * math.cos(ll[0] * math.pi / 180));
+  return SnapFix(
+    lat: ll[0],
+    lon: ll[1] + dLon,
+    accuracyM: acc,
+    speedMs: speedMs,
+    timestampMs: ts,
+  );
+}
+
+void main() {
+  late CorridorData c;
+  setUp(() => c = syntheticCorridor());
+
+  test('cold start snap on track', () {
+    final s = TrackSnapper(c);
+    final r = s.process(fixAt(c, 50000, ts: 1000));
+    expect(r.status, TrackStatus.onTrack);
+    expect(r.pkM, closeTo(50000, 30));
+    expect(r.info, 'cold_snap');
+  });
+
+  test('cold start far off line does not snap', () {
+    final s = TrackSnapper(c);
+    final r = s.process(fixAt(c, 50000, ts: 1000, lateralM: 500));
+    expect(r.status, isNot(TrackStatus.onTrack));
+    expect(r.info, 'cold_miss');
+  });
+
+  test('accuracy gate rejects fixes over 50 m', () {
+    final s = TrackSnapper(c);
+    s.process(fixAt(c, 50000, ts: 1000));
+    final r = s.process(fixAt(c, 50100, ts: 2000, acc: 80));
+    expect(r.status, TrackStatus.lowAccuracy);
+    expect(r.pkM, closeTo(50000, 1e-6));
+  });
+
+  test('hysteresis: three consecutive out-of-threshold fixes -> OFF_TRACK', () {
+    final s = TrackSnapper(c);
+    s.process(fixAt(c, 50000, ts: 1000));
+    // physically consistent run: 10 m/s forward, drifting 60 m off the line
+    final r1 = s.process(fixAt(c, 50010, ts: 2000, speedMs: 10, lateralM: 60));
+    expect(r1.status, TrackStatus.onTrack, reason: 'first strike keeps ON_TRACK');
+    final r2 = s.process(fixAt(c, 50020, ts: 3000, speedMs: 10, lateralM: 60));
+    expect(r2.status, TrackStatus.onTrack);
+    final r3 = s.process(fixAt(c, 50030, ts: 4000, speedMs: 10, lateralM: 60));
+    expect(r3.status, TrackStatus.offTrack);
+    expect(r3.info, 'out_of_threshold');
+  });
+
+  test('anti-jump rejects impossible PK change', () {
+    final s = TrackSnapper(c);
+    s.process(fixAt(c, 50000, ts: 1000));
+    // 0 m/s but 2000 m PK jump in 1 s (inside the +-2 km search window)
+    final r = s.process(fixAt(c, 52000, ts: 2000, lateralM: 5));
+    expect(r.info, 'anti_jump');
+    expect(r.pkM, closeTo(50000, 1e-6));
+  });
+
+  test('bearing guard strikes when moving fast against the corridor', () {
+    final s = TrackSnapper(c);
+    // train moving southbound (decreasing PK) at 40 km/h while GPS says north
+    s.process(fixAt(c, 60000, ts: 1000, speedMs: 11.1, alongM: -5));
+    final r2 = s.process(fixAt(c, 60000, ts: 2000, speedMs: 11.1, alongM: 5, lateralM: 10));
+    // movement bearing = north = corridor bearing -> no strike
+    expect(r2.info, isNot('bearing_guard'));
+    // now move the fix southwards while speed is still positive
+    final r3 = s.process(fixAt(c, 59990, ts: 3000, speedMs: 11.1, alongM: -15, lateralM: 10));
+    expect(r3.info, 'bearing_guard');
+    expect(r3.pkM, closeTo(60005, 1e-6));
+  });
+
+  test('dead reckoning: ESTIMATED within 120 s then NO_FIX', () {
+    final s = TrackSnapper(c);
+    s.process(fixAt(c, 50000, ts: 1000, speedMs: 20));
+    final r60 = s.tick(1000 + 60000);
+    expect(r60.status, TrackStatus.estimated);
+    expect(r60.pkM, greaterThan(50000));
+    final r130 = s.tick(1000 + 130000);
+    expect(r130.status, TrackStatus.noFix);
+  });
+
+  test('direction detection eastbound after movement', () {
+    final s = TrackSnapper(c);
+    var last = s.process(fixAt(c, 50000, ts: 1000, speedMs: 16));
+    for (var i = 1; i <= 6; i++) {
+      last = s.process(fixAt(c, 50000 + i * 50, ts: 1000 + i * 1000, speedMs: 16));
+    }
+    expect(last.direction, TrainDirection.eastbound);
+    expect(last.nextStation, isNull);
+  });
+
+  test('nextStationAfter works on real-style station list', () {
+    final withStations = CorridorData.build(
+      coords: c.coords,
+      cum: c.cumDistM,
+      stations: const [
+        Station(name: 'A', nameAr: '', nameFr: '', lat: 36.41, lon: 4.6, pkM: 11000, osmId: 1),
+        Station(name: 'B', nameAr: '', nameFr: '', lat: 36.46, lon: 4.6, pkM: 66000, osmId: 2),
+      ],
+      generatedAtUtc: 'test',
+      source: 'synthetic',
+    );
+    final s = TrackSnapper(withStations);
+    final r = s.process(fixAt(withStations, 30000, ts: 1000));
+    expect(r.nextStation?.name, 'B');
+    expect(r.distanceToNextKm, closeTo(36.0, 0.2));
+  });
+}

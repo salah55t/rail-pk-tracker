@@ -1,0 +1,20 @@
+{
+  "_comment": "Template Firebase Realtime Database rules. Anonymous auth only; tighten per-device validation (custom claims / App Check) before production.",
+  "rules": {
+    "pairings": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && (!data.exists() || data.child('expiresAt').val() < now)"
+      }
+    },
+    "sessions": {
+      "$sessionId": {
+        ".read": "auth != null",
+        ".write": "auth != null",
+        "positions": {
+          ".indexOn": ["seq"]
+        }
+      }
+    }
+  }
+}

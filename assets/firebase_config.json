@@ -1,0 +1,6 @@
+{
+  "_comment": "Fill with your real Firebase project values to enable sync. While placeholders are present, the app runs in LOCAL-ONLY mode: snapping, PK and the offline outbox work, nothing is broadcast.",
+  "apiKey": "PLACEHOLDER_API_KEY",
+  "projectId": "PLACEHOLDER_PROJECT_ID",
+  "databaseUrl": "https://PLACEHOLDER_PROJECT_ID-default-rtdb.firebaseio.com"
+}

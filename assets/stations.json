@@ -1,0 +1,297 @@
+{
+ "corridor": "RE_GHAIa_TADJENANET",
+ "generated_at_utc": "2026-12-03T23:57:08+00:00",
+ "source": "OpenStreetMap via Overpass API",
+ "stations": [
+  {
+   "osm_id": 703255654,
+   "name": "Reghaïa",
+   "name_fr": "Reghaïa",
+   "name_ar": "الرغاية",
+   "lat": 36.7355344,
+   "lon": 3.3407315,
+   "pk_m": 4.5,
+   "distance_to_line_m": 4.0
+  },
+  {
+   "osm_id": 253168304,
+   "name": "Boudouaou",
+   "name_fr": "Boudouaou",
+   "name_ar": "بودواو",
+   "lat": 36.7404431,
+   "lon": 3.4128597,
+   "pk_m": 7450.4,
+   "distance_to_line_m": 5.1
+  },
+  {
+   "osm_id": 253168288,
+   "name": "Corso",
+   "name_fr": "Corso",
+   "name_ar": "قورصو",
+   "lat": 36.7537975,
+   "lon": 3.4352778,
+   "pk_m": 10128.9,
+   "distance_to_line_m": 1.1
+  },
+  {
+   "osm_id": 253168262,
+   "name": "Boumerdès",
+   "name_fr": "Boumerdès",
+   "name_ar": "بومرداس",
+   "lat": 36.7534462,
+   "lon": 3.4741558,
+   "pk_m": 13942.5,
+   "distance_to_line_m": 18.2
+  },
+  {
+   "osm_id": 703255631,
+   "name": "Tidjellabine",
+   "name_fr": "Tidjelabine",
+   "name_ar": "تيجلابين",
+   "lat": 36.7313957,
+   "lon": 3.5010134,
+   "pk_m": 17467.2,
+   "distance_to_line_m": 2.0
+  },
+  {
+   "osm_id": 253168995,
+   "name": "Thénia",
+   "name_fr": "Thénia",
+   "name_ar": "الثنية",
+   "lat": 36.7252486,
+   "lon": 3.552996,
+   "pk_m": 22349.7,
+   "distance_to_line_m": 3.1
+  },
+  {
+   "osm_id": 253163495,
+   "name": "Souk el Had",
+   "name_fr": "Souk el Had",
+   "name_ar": "سوق الاحد",
+   "lat": 36.6891397,
+   "lon": 3.5808541,
+   "pk_m": 28974.1,
+   "distance_to_line_m": 0.0
+  },
+  {
+   "osm_id": 3476681020,
+   "name": "عمال",
+   "name_fr": "Ammal",
+   "name_ar": "",
+   "lat": 36.6333855,
+   "lon": 3.5907816,
+   "pk_m": 35847.8,
+   "distance_to_line_m": 0.0
+  },
+  {
+   "osm_id": 3476405645,
+   "name": "Lakhdaria",
+   "name_fr": "Lakhdaria",
+   "name_ar": "الأخضرية",
+   "lat": 36.5610604,
+   "lon": 3.5874283,
+   "pk_m": 45573.9,
+   "distance_to_line_m": 5.6
+  },
+  {
+   "osm_id": 3476985005,
+   "name": "Kadiria",
+   "name_fr": "Kadiria",
+   "name_ar": "القادرية",
+   "lat": 36.5346842,
+   "lon": 3.6880815,
+   "pk_m": 56152.8,
+   "distance_to_line_m": 3.3
+  },
+  {
+   "osm_id": 9341097805,
+   "name": "Aomar",
+   "name_fr": "Aomar",
+   "name_ar": "عمر",
+   "lat": 36.4906517,
+   "lon": 3.7736778,
+   "pk_m": 67092.6,
+   "distance_to_line_m": 3.1
+  },
+  {
+   "osm_id": 2107688995,
+   "name": "Bouira",
+   "name_fr": "Bouira",
+   "name_ar": "البويرة",
+   "lat": 36.3779015,
+   "lon": 3.8964059,
+   "pk_m": 91251.1,
+   "distance_to_line_m": 8.1
+  },
+  {
+   "osm_id": 2107620831,
+   "name": "El Adjiba",
+   "name_fr": "El Adjiba",
+   "name_ar": "العجيبة",
+   "lat": 36.3281161,
+   "lon": 4.1535132,
+   "pk_m": 118770.3,
+   "distance_to_line_m": 1.4
+  },
+  {
+   "osm_id": 3693974533,
+   "name": "Ahnif",
+   "name_fr": "Ahnif",
+   "name_ar": "",
+   "lat": 36.3358789,
+   "lon": 4.2638361,
+   "pk_m": 130144.1,
+   "distance_to_line_m": 2.4
+  },
+  {
+   "osm_id": 4591160957,
+   "name": "Beni Mansour",
+   "name_fr": "Beni Mansour",
+   "name_ar": "بني منصور",
+   "lat": 36.3360771,
+   "lon": 4.3558548,
+   "pk_m": 139583.2,
+   "distance_to_line_m": 2.6
+  },
+  {
+   "osm_id": 3952991297,
+   "name": "Ouled Sidi Brahim",
+   "name_fr": "Ouled Sidi Brahim",
+   "name_ar": "سيدي براهيم",
+   "lat": 36.2302851,
+   "lon": 4.3897124,
+   "pk_m": 153418.4,
+   "distance_to_line_m": 2.0
+  },
+  {
+   "osm_id": 9340041898,
+   "name": "El Mehir",
+   "name_fr": "El Mehir",
+   "name_ar": "المهير",
+   "lat": 36.1188874,
+   "lon": 4.3872348,
+   "pk_m": 168648.9,
+   "distance_to_line_m": 4.0
+  },
+  {
+   "osm_id": 3781025575,
+   "name": "Mansourah",
+   "name_fr": "Mansourah",
+   "name_ar": "منصورة",
+   "lat": 36.0816852,
+   "lon": 4.4613312,
+   "pk_m": 177424.7,
+   "distance_to_line_m": 3.6
+  },
+  {
+   "osm_id": 4427053253,
+   "name": "El Achir",
+   "name_fr": "El Achir",
+   "name_ar": "",
+   "lat": 36.0559786,
+   "lon": 4.6250667,
+   "pk_m": 193614.0,
+   "distance_to_line_m": 4.5
+  },
+  {
+   "osm_id": 3841802203,
+   "name": "Bordj Bou Arreridj",
+   "name_fr": "Bordj Bou Arreridj",
+   "name_ar": "برج بوعريريج",
+   "lat": 36.0624911,
+   "lon": 4.7468729,
+   "pk_m": 205436.3,
+   "distance_to_line_m": 9.3
+  },
+  {
+   "osm_id": 836456658,
+   "name": "El Anasser",
+   "name_fr": "El Anasser",
+   "name_ar": "العناصر",
+   "lat": 36.0369689,
+   "lon": 4.8135966,
+   "pk_m": 213071.0,
+   "distance_to_line_m": 3.6
+  },
+  {
+   "osm_id": 836454029,
+   "name": "Guemmour",
+   "name_fr": "Guemmour",
+   "name_ar": "",
+   "lat": 36.0378385,
+   "lon": 4.882035,
+   "pk_m": 219423.8,
+   "distance_to_line_m": 3.8
+  },
+  {
+   "osm_id": 3917341670,
+   "name": "Ain Tassera",
+   "name_fr": "Ain Tassera",
+   "name_ar": "عين تاسرة",
+   "lat": 36.0352929,
+   "lon": 5.0052765,
+   "pk_m": 231268.6,
+   "distance_to_line_m": 0.0
+  },
+  {
+   "osm_id": 3917341686,
+   "name": "Tixter",
+   "name_fr": "Tixer",
+   "name_ar": "تكستار",
+   "lat": 36.0484618,
+   "lon": 5.0856159,
+   "pk_m": 238806.9,
+   "distance_to_line_m": 2.3
+  },
+  {
+   "osm_id": 3917346880,
+   "name": "Hammam Ouled Yelles",
+   "name_fr": "Hammam Ouled Yelles",
+   "name_ar": "حمام اولاد يلس",
+   "lat": 36.060642,
+   "lon": 5.2136884,
+   "pk_m": 250684.9,
+   "distance_to_line_m": 0.0
+  },
+  {
+   "osm_id": 3917350304,
+   "name": "Mezloug",
+   "name_fr": "Mezloug",
+   "name_ar": "مزلوڨ",
+   "lat": 36.110939,
+   "lon": 5.3434883,
+   "pk_m": 263962.1,
+   "distance_to_line_m": 0.0
+  },
+  {
+   "osm_id": 660203698,
+   "name": "Sétif",
+   "name_fr": "Sétif",
+   "name_ar": "سطيف",
+   "lat": 36.1874028,
+   "lon": 5.4149671,
+   "pk_m": 275734.7,
+   "distance_to_line_m": 0.0
+  },
+  {
+   "osm_id": 3917362977,
+   "name": "Bir El Arch",
+   "name_fr": "Bir El Âarch",
+   "name_ar": "بئر العرش",
+   "lat": 36.1223446,
+   "lon": 5.8393667,
+   "pk_m": 321099.5,
+   "distance_to_line_m": 0.0
+  },
+  {
+   "osm_id": 3900624365,
+   "name": "Tadjenant",
+   "name_fr": "Tadjenant",
+   "name_ar": "تاجنانت",
+   "lat": 36.1121609,
+   "lon": 5.9844085,
+   "pk_m": 334221.4,
+   "distance_to_line_m": 3.4
+  }
+ ]
+}

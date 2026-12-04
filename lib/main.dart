@@ -1,0 +1,50 @@
+/// Rail PK Tracker — real-time train chainage (PK) tracking on the
+/// Réghaïa → Tadjenant corridor. Snapping and PK computation run fully
+/// offline against the bundled OSM corridor.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:rail_pk_tracker/l10n/app_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'providers/providers.dart';
+import 'ui/map_screen.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SharedPreferences.getInstance();
+  // Load persisted settings (language etc.) before the first frame.
+  final container = ProviderContainer();
+  await container.read(settingsServiceProvider).load();
+  runApp(UncontrolledProviderScope(container: container, child: const RailPkApp()));
+}
+
+class RailPkApp extends ConsumerWidget {
+  const RailPkApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsServiceProvider);
+    final lang = settings.settings.languageCode;
+
+    return MaterialApp(
+      title: 'Rail PK Tracker',
+      debugShowCheckedModeBanner: false,
+      locale: Locale(lang),
+      supportedLocales: const [Locale('ar'), Locale('fr'), Locale('en')],
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      theme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: Colors.indigo,
+      ),
+      home: const MapScreen(),
+    );
+  }
+}

@@ -1,0 +1,194 @@
+/// Session sync service: pairing (8-char code, 12 h expiry, 5 failed joins
+/// per minute), broadcast of payloads to RTDB, offline outbox flushing.
+/// Everything degrades to LOCAL-ONLY when Firebase is not configured.
+library;
+
+import 'dart:async';
+import 'dart:math';
+
+import '../outbox_queue.dart';
+import '../settings_service.dart';
+import 'rtdb_client.dart';
+
+class SyncStatus {
+  final bool configured;
+  final bool online;
+  final int queued;
+  final String phase; // local_only | pairing_ready | streaming | error
+  final String? lastError;
+
+  const SyncStatus({
+    required this.configured,
+    required this.online,
+    required this.queued,
+    required this.phase,
+    this.lastError,
+  });
+}
+
+class PairingException implements Exception {
+  final String reason;
+  PairingException(this.reason);
+}
+
+class SessionSyncService {
+  static const int pairingTtlHours = 12;
+  static const int maxFailedJoinsPerMinute = 5;
+
+  final RtdbClient client;
+  final SettingsService settings;
+  final OutboxQueue outbox;
+  final String deviceId;
+  final String sessionPrefix = 'RE_GHAIa_TADJENANET';
+
+  String sessionId = '';
+  StreamController<SyncStatus>? _statusCtl;
+  Timer? _flushTimer;
+
+  SessionSyncService({
+    required this.client,
+    required this.settings,
+    required this.outbox,
+    required this.deviceId,
+  });
+
+  Stream<SyncStatus> statusStream() async* {
+    _statusCtl ??= StreamController<SyncStatus>.broadcast();
+    yield _snapshot();
+    yield* _statusCtl!.stream;
+  }
+
+  SyncStatus _snapshot() => SyncStatus(
+        configured: client.configured,
+        online: client.configured && sessionId.isNotEmpty,
+        queued: outbox.length,
+        phase: !client.configured
+            ? 'local_only'
+            : sessionId.isNotEmpty
+                ? 'streaming'
+                : settings.settings.pairingCode != null
+                    ? 'pairing_ready'
+                    : 'idle',
+      );
+
+  void _notify() {
+    _statusCtl?.add(_snapshot());
+  }
+
+  /// Creates a fresh pairing code for this device; valid 12 h.
+  Future<String> createPairingCode(String deviceName) async {
+    if (!client.configured) {
+      throw PairingException('sync_not_configured');
+    }
+    final ok = await client.signInAnonymously();
+    if (!ok) throw PairingException('auth_failed');
+    sessionId = 's-$deviceId-${DateTime.now().millisecondsSinceEpoch}';
+    final code = _generateCode();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final okPut = await client.put('/pairings/$code.json', {
+      'sessionId': sessionId,
+      'deviceId': deviceId,
+      'deviceName': deviceName,
+      'corridor': sessionPrefix,
+      'createdAt': now,
+      'expiresAt': now + pairingTtlHours * 3600 * 1000,
+      'status': 'open',
+    });
+    if (!okPut) throw PairingException('rtdb_write_failed');
+    await settings.update(settings.settings.copyWith(
+      pairingCode: () => code,
+      pairingExpiresAtMs: now + pairingTtlHours * 3600 * 1000,
+    ));
+    _notify();
+    return code;
+  }
+
+  /// Receiver side: resolve a code to the sender session id (rate limited).
+  Future<String> joinByCode(String code) async {
+    if (!client.configured) throw PairingException('sync_not_configured');
+    _enforceJoinRateLimit();
+    final ok = await client.signInAnonymously();
+    if (!ok) throw PairingException('auth_failed');
+    final doc = await client.get('/pairings/${code.toUpperCase()}.json');
+    if (doc == null) throw PairingException('code_not_found');
+    final expiresAt = (doc['expiresAt'] ?? 0) as int;
+    if (DateTime.now().millisecondsSinceEpoch > expiresAt) {
+      throw PairingException('code_expired');
+    }
+    final sid = doc['sessionId'] as String?;
+    if (sid == null || sid.isEmpty) throw PairingException('code_not_found');
+    await settings.update(settings.settings.copyWith(
+      watchingSessionId: () => sid,
+    ));
+    _notify();
+    return sid;
+  }
+
+  final List<int> _failedJoins = [];
+  void _enforceJoinRateLimit() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _failedJoins.removeWhere((t) => now - t > 60000);
+    if (_failedJoins.length >= maxFailedJoinsPerMinute) {
+      throw PairingException('too_many_attempts');
+    }
+    _failedJoins.add(now);
+  }
+
+  String _generateCode() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1
+    final rnd = Random.secure();
+    return List.generate(8, (_) => alphabet[rnd.nextInt(alphabet.length)]).join();
+  }
+
+  /// Live broadcast of one payload. If offline/not configured -> outbox.
+  Future<void> broadcast(Map<String, dynamic> payload, bool online) async {
+    final seq = (payload['seq'] ?? 0) as int;
+    if (!client.configured || sessionId.isEmpty || !online) {
+      await outbox.enqueue(seq, payload);
+      _notify();
+      return;
+    }
+    final ok = await client.put('/sessions/$sessionId/positions/$seq.json', payload);
+    if (!ok) {
+      await outbox.enqueue(seq, payload);
+    }
+    _notify();
+  }
+
+  /// Drains the outbox whenever called; returns entries sent.
+  Future<int> flushOutbox() async {
+    if (!client.configured || sessionId.isEmpty) return 0;
+    final sent = await outbox.flush((seq, payload) async {
+      return client.put('/sessions/$sessionId/positions/$seq.json', payload);
+    });
+    if (sent > 0) _notify();
+    return sent;
+  }
+
+  void startFlushLoop() {
+    _flushTimer?.cancel();
+    _flushTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      flushOutbox().catchError((_) => 0);
+    });
+  }
+
+  void stopFlushLoop() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+  }
+
+  /// Watch-mode stream of the remote train.
+  Stream<Map<String, dynamic>> watch(String remoteSessionId) {
+    // RTDB SSE emits put/patch events; we surface only the payload data.
+    return client.stream('/sessions/$remoteSessionId/positions.json')
+        .where((e) => e['event'] == 'put' || e['event'] == 'patch')
+        .map((e) => (e['data'] as Map<String, dynamic>));
+  }
+
+  void dispose() {
+    stopFlushLoop();
+    _statusCtl?.close();
+    _statusCtl = null;
+    client.dispose();
+  }
+}

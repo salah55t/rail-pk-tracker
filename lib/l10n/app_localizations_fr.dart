@@ -1,0 +1,165 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for French (`fr`).
+class AppLocalizationsFr extends AppLocalizations {
+  AppLocalizationsFr([String locale = 'fr']) : super(locale);
+
+  @override
+  String get appName => 'Rail PK Tracker';
+
+  @override
+  String get pkLabel => 'PK (chaînage)';
+
+  @override
+  String get speedLabel => 'Vitesse';
+
+  @override
+  String get statusOnTrack => 'SUR LA VOIE';
+
+  @override
+  String get statusOffTrack => 'HORS VOIE';
+
+  @override
+  String get statusEstimated => 'ESTIMÉ (tunnel)';
+
+  @override
+  String get statusLowAccuracy => 'PRÉCISION GPS FAIBLE';
+
+  @override
+  String get statusNoFix => 'PAS DE FIX GPS';
+
+  @override
+  String get statusStopped => 'À L\'ARRÊT';
+
+  @override
+  String get directionEast => 'Direction Est (vers Tadjenant)';
+
+  @override
+  String get directionWest => 'Direction Ouest (vers Réghaïa)';
+
+  @override
+  String get directionStopped => 'À l\'arrêt';
+
+  @override
+  String get nextStation => 'Prochaine gare';
+
+  @override
+  String distanceToNext(String km) {
+    return 'à $km km';
+  }
+
+  @override
+  String get startTracking => 'Démarrer le suivi';
+
+  @override
+  String get stopTracking => 'Arrêter le suivi';
+
+  @override
+  String get broadcastInterval => 'Intervalle d\'émission';
+
+  @override
+  String minutes(int n) {
+    return '$n min';
+  }
+
+  @override
+  String get settings => 'Paramètres';
+
+  @override
+  String get pairing => 'Appairage & suivi';
+
+  @override
+  String get language => 'Langue';
+
+  @override
+  String get corridorInfo => 'Corridor : Réghaïa → Tadjenant';
+
+  @override
+  String corridorLength(String km) {
+    return 'Longueur (OSM) : $km km';
+  }
+
+  @override
+  String stationCount(int n) {
+    return 'Gares sur la ligne : $n';
+  }
+
+  @override
+  String get pkOffset =>
+      'Décalage PK (chaînage SNTF absolu de Réghaïa, mètres)';
+
+  @override
+  String queuedPackets(int n) {
+    return 'File hors-ligne : $n paquets';
+  }
+
+  @override
+  String get syncDisabled =>
+      'Sync non configurée (mode LOCAL-UNIQUE). Ajoutez les clés Firebase dans assets/firebase_config.json.';
+
+  @override
+  String get syncActive => 'Sync active';
+
+  @override
+  String get syncQueued => 'Hors ligne – paquets en file';
+
+  @override
+  String get yourCode => 'Votre code d\'appairage (valable 12 h)';
+
+  @override
+  String get generateCode => 'Générer un code d\'appairage';
+
+  @override
+  String get enterCode => 'Saisir un code émetteur pour suivre';
+
+  @override
+  String get watch => 'Suivre';
+
+  @override
+  String get watchMode => 'Suivi du train';
+
+  @override
+  String get accuracy => 'Précision GPS';
+
+  @override
+  String get permissionNeeded => 'Autorisation de localisation requise';
+
+  @override
+  String get backgroundRationale =>
+      'Pour continuer le suivi écran éteint, autorisez la localisation « tout le temps » dans la prochaine boîte de dialogue.';
+
+  @override
+  String get batteryHint =>
+      'Désactivez l\'optimisation de batterie pour un suivi fiable en arrière-plan.';
+
+  @override
+  String get ok => 'OK';
+
+  @override
+  String get cancel => 'Annuler';
+
+  @override
+  String get save => 'Enregistrer';
+
+  @override
+  String get rawPosition => 'GPS brut';
+
+  @override
+  String get snappedPosition => 'Position recalée sur voie';
+
+  @override
+  String get corridor => 'Ligne ferroviaire (OSM)';
+
+  @override
+  String get waitingGps => 'En attente des fixes GPS…';
+
+  @override
+  String get dataUnknown => '–';
+
+  @override
+  String get notPaired => 'Non appairé';
+}

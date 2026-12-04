@@ -1,0 +1,55 @@
+name: rail_pk_tracker
+description: "Rail PK Tracker - real-time train position tracking on the Algiers-Constantine line (Reghaia -> Tadjenant), snapped to the OSM corridor and broadcast to a paired receiver."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+
+  # State management
+  flutter_riverpod: ^2.6.1
+
+  # Positioning
+  geolocator: ^13.0.4
+
+  # Foreground service (1 Hz sampling while screen is off)
+  flutter_background_service: ^5.1.0
+
+  # Map
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+
+  # Sync / persistence
+  http: ^1.2.2
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+  shared_preferences: ^2.3.2
+  path_provider: ^2.1.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+# Pin the pre-JNI Android plugin implementations: the 2.5.x/2.3.x versions
+# compile native C code (needs a full NDK); these are pure Java/Kotlin and
+# keep the release build NDK-free (faster CI, smaller build surface).
+dependency_overrides:
+  shared_preferences_android: 2.4.10
+  path_provider_android: 2.2.16
+
+flutter:
+  uses-material-design: true
+  generate: true
+
+  assets:
+    - assets/reghaia_tadjenanet_rail.geojson
+    - assets/stations.json
+    - assets/firebase_config.json
