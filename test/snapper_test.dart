@@ -106,15 +106,20 @@ void main() {
 
   test('accuracy gate rejects fixes over 50 m', () {
     final s = TrackSnapper(c);
-    s.process(fixAt(c, 50000, ts: 1000));
+    // warm-up + lock-in at PK 50000 first (2 consecutive fixes)
+    s.process(fixAt(c, 50000, ts: 500));
+    s.process(fixAt(c, 50000, ts: 800));
     final r = s.process(fixAt(c, 50100, ts: 2000, acc: 80));
     expect(r.status, TrackStatus.lowAccuracy);
+    // rejected fix never moves the accepted chainage
     expect(r.pkM, closeTo(50000, 1e-6));
   });
 
   test('hysteresis: three consecutive out-of-threshold fixes -> OFF_TRACK', () {
     final s = TrackSnapper(c);
-    s.process(fixAt(c, 50000, ts: 1000));
+    // warm-up + lock-in before the strikes
+    s.process(fixAt(c, 50000, ts: 500));
+    s.process(fixAt(c, 50000, ts: 800));
     // physically consistent run: 10 m/s forward, drifting 60 m off the line
     final r1 = s.process(fixAt(c, 50010, ts: 2000, speedMs: 10, lateralM: 60));
     expect(r1.status, TrackStatus.onTrack, reason: 'first strike keeps ON_TRACK');
@@ -127,7 +132,9 @@ void main() {
 
   test('anti-jump rejects impossible PK change', () {
     final s = TrackSnapper(c);
-    s.process(fixAt(c, 50000, ts: 1000));
+    // warm-up + lock-in at PK 50000 first
+    s.process(fixAt(c, 50000, ts: 500));
+    s.process(fixAt(c, 50000, ts: 800));
     // 0 m/s but 2000 m PK jump in 1 s (inside the +-2 km search window)
     final r = s.process(fixAt(c, 52000, ts: 2000, lateralM: 5));
     expect(r.info, 'anti_jump');
@@ -136,8 +143,11 @@ void main() {
 
   test('bearing guard strikes when moving fast against the corridor', () {
     final s = TrackSnapper(c);
-    // train moving southbound (decreasing PK) at 40 km/h while GPS says north
-    s.process(fixAt(c, 60000, ts: 1000, speedMs: 11.1, alongM: -5));
+    // warm-up + lock-in: two fixes 100 ms apart at the same spot (too close
+    // in time to record a movement bearing — dt must exceed 0.2 s)
+    s.process(fixAt(c, 59990, ts: 300, speedMs: 11.1, alongM: -10));
+    s.process(fixAt(c, 59990, ts: 400, speedMs: 11.1, alongM: -10));
+    // train keeps moving north while GPS says north -> no strike
     final r2 = s.process(fixAt(c, 60000, ts: 2000, speedMs: 11.1, alongM: 5, lateralM: 10));
     // movement bearing = north = corridor bearing -> no strike
     expect(r2.info, isNot('bearing_guard'));
@@ -149,11 +159,13 @@ void main() {
 
   test('dead reckoning: ESTIMATED within 120 s then NO_FIX', () {
     final s = TrackSnapper(c);
-    s.process(fixAt(c, 50000, ts: 1000, speedMs: 20));
-    final r60 = s.tick(1000 + 60000);
+    // warm-up + lock-in with speed 20 m/s
+    s.process(fixAt(c, 50000, ts: 500, speedMs: 20));
+    s.process(fixAt(c, 50000, ts: 800, speedMs: 20));
+    final r60 = s.tick(800 + 60000);
     expect(r60.status, TrackStatus.estimated);
     expect(r60.pkM, greaterThan(50000));
-    final r130 = s.tick(1000 + 130000);
+    final r130 = s.tick(800 + 130000);
     expect(r130.status, TrackStatus.noFix);
   });
 
@@ -179,7 +191,9 @@ void main() {
       source: 'synthetic',
     );
     final s = TrackSnapper(withStations);
-    final r = s.process(fixAt(withStations, 30000, ts: 1000));
+    // warm-up + lock-in at PK 30000 (2 consecutive fixes)
+    s.process(fixAt(withStations, 30000, ts: 1000));
+    final r = s.process(fixAt(withStations, 30000, ts: 2000));
     expect(r.nextStation?.name, 'B');
     expect(r.distanceToNextKm, closeTo(36.0, 0.2));
   });
