@@ -97,7 +97,16 @@ class RtdbClient {
     return signInAnonymously();
   }
 
-  Uri _uri(String path) => Uri.parse('${cfg.databaseUrl}$path');
+  Uri _uri(String path) {
+    // Some 2024+ RTDB projects reject `Authorization: Bearer <idToken>` and
+    // `?access_token=` with 401 "Unauthorized request." while accepting the
+    // ID token via the legacy `auth=` query parameter (verified against the
+    // production railpk database). So we always pass the token this way and
+    // drop the header entirely.
+    final t = _idToken;
+    final suffix = (t == null || t.isEmpty) ? '' : '?auth=$t';
+    return Uri.parse('${cfg.databaseUrl}$path$suffix');
+  }
 
   /// PUT (replace) a JSON value at [path], e.g. "/sessions/s1/positions/42.json".
   Future<bool> put(String path, Object? value) async {
@@ -106,7 +115,7 @@ class RtdbClient {
       final r = await _http.put(
         _uri(path),
         body: jsonEncode(value),
-        headers: {'Authorization': 'Bearer $_idToken', 'Content-Type': 'application/json'},
+        headers: {'Content-Type': 'application/json'},
       ).timeout(const Duration(seconds: 15));
       return r.statusCode == 200;
     } catch (_) {
@@ -117,10 +126,7 @@ class RtdbClient {
   Future<Map<String, dynamic>?> get(String path) async {
     if (!await _ensureToken()) return null;
     try {
-      final r = await _http.get(
-        _uri(path),
-        headers: {'Authorization': 'Bearer $_idToken'},
-      ).timeout(const Duration(seconds: 15));
+      final r = await _http.get(_uri(path)).timeout(const Duration(seconds: 15));
       if (r.statusCode != 200) return null;
       return jsonDecode(r.body) as Map<String, dynamic>?;
     } catch (_) {
@@ -139,8 +145,7 @@ class RtdbClient {
       }
       try {
         final req = http.Request('GET', _uri(path))
-          ..headers['Accept'] = 'text/event-stream'
-          ..headers['Authorization'] = 'Bearer $_idToken';
+          ..headers['Accept'] = 'text/event-stream';
         final res = await _http.send(req).timeout(const Duration(seconds: 30));
         if (res.statusCode != 200) {
           await Future.delayed(backoff);
