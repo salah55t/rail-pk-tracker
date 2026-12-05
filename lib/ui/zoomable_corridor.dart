@@ -56,10 +56,32 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
   /// center a target point).
   Size _viewport = Size.zero;
 
+  /// Auto-center on the FIRST live GPS fix (only while the user has not
+  /// panned/zoomed yet — identity transform — so we never fight the
+  /// user's own navigation). Reset when the dot disappears (tracking
+  /// stopped) so a new session auto-centers again.
+  bool _autoCentered = false;
+
   @override
   void initState() {
     super.initState();
     _transform.addListener(_onTransformChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant ZoomableCorridorView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_autoCentered && widget.trains.isNotEmpty) {
+      _autoCentered = true;
+      if (_transform.value.isIdentity()) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _locate();
+        });
+      }
+    }
+    if (widget.trains.isEmpty) {
+      _autoCentered = false;
+    }
   }
 
   void _onTransformChanged() {
@@ -100,6 +122,57 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
     return null;
   }
 
+  /// Builds the live pulse overlay (Google-Maps-style ripple) anchored at
+  /// the current dot's screen position, when its fix is fresh. Rendered
+  /// OUTSIDE the InteractiveViewer child so the ripple never forces a
+  /// repaint of the heavy corridor painter.
+  Widget? _buildRipple() {
+    TrainDot? pulse;
+    for (final t in widget.trains) {
+      if (t.fresh) {
+        pulse = t;
+        break;
+      }
+    }
+    final proj = _proj;
+    if (pulse == null || proj == null || _viewport == Size.zero) {
+      return null;
+    }
+    Offset? world;
+    if (pulse.trusted) {
+      world = proj.posOfPk(widget.corridor, pulse.pkM);
+    } else if (pulse.rawLat != null && pulse.rawLon != null) {
+      world = proj.posOfLatLng(pulse.rawLat!, pulse.rawLon!);
+    }
+    if (world == null) return null;
+    final screen = _worldToScreen(world);
+    final color = pulse.color ??
+        (pulse.trusted ? CorridorPainter.neonRed : CorridorPainter.youBlue);
+    return Positioned(
+      left: screen.dx - 34,
+      top: screen.dy - 34,
+      width: 68,
+      height: 68,
+      child: IgnorePointer(
+        child: _RippleOverlay(color: color),
+      ),
+    );
+  }
+
+  /// Maps a corridor-canvas point to viewport coordinates through the
+  /// current InteractiveViewer transform. The viewer matrix is always
+  /// translate+scale (no rotation), so a manual column-major multiply is
+  /// exact and avoids extra imports:
+  ///   x' = m[0]·x + m[4]·y + m[12]
+  ///   y' = m[1]·x + m[5]·y + m[13]
+  Offset _worldToScreen(Offset world) {
+    final m = _transform.value;
+    return Offset(
+      m[0] * world.dx + m[4] * world.dy + m[12],
+      m[1] * world.dx + m[5] * world.dy + m[13],
+    );
+  }
+
   void _locate() {
     final t = _rawDot;
     final proj = _proj;
@@ -132,6 +205,7 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
       final size = constraints.biggest;
       _viewport = size;
       _ensureProjection(size);
+      final ripple = _buildRipple();
       return Stack(
         children: [
           InteractiveViewer(
@@ -153,6 +227,7 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
               ),
             ),
           ),
+          if (ripple != null) ripple,
           Positioned(
             bottom: 12,
             right: 12,
@@ -214,4 +289,68 @@ class _RoundBtn extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Live pulse ripple around the current GPS dot (Google-Maps style): two
+/// expanding rings, 1600 ms cycle, driven by its own cheap AnimationController
+/// so the heavy corridor painter never repaints for the animation.
+class _RippleOverlay extends StatefulWidget {
+  final Color color;
+  const _RippleOverlay({required this.color});
+
+  @override
+  State<_RippleOverlay> createState() => _RippleOverlayState();
+}
+
+class _RippleOverlayState extends State<_RippleOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, __) => CustomPaint(
+        size: const Size(68, 68),
+        painter: _RipplePainter(_ctrl.value, widget.color),
+      ),
+    );
+  }
+}
+
+class _RipplePainter extends CustomPainter {
+  final double t;
+  final Color color;
+  _RipplePainter(this.t, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    for (final phase in [t, (t + 0.5) % 1.0]) {
+      final ease = Curves.easeOut.transform(phase);
+      final r = 8.0 + ease * 24.0;
+      final op = (1 - ease) * 0.45;
+      canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..color = color.withValues(alpha: op)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0,
+      );
+    }
+    // solid core so the ripple reads as "this dot is live"
+    canvas.drawCircle(c, 4.0, Paint()..color = color.withValues(alpha: 0.9));
+  }
+
+  @override
+  bool shouldRepaint(covariant _RipplePainter old) =>
+      old.t != t || old.color != color;
 }

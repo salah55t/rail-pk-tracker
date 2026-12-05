@@ -178,6 +178,8 @@ class _WatchScreenState extends ConsumerState<WatchScreen> {
         rawLon: rawLon,
         accuracyM: acc,
         label: (tel['pk_formatted'] ?? '').toString(),
+        // Signal-quality color for the remote train too (shared buckets).
+        color: CorridorPainter.signalColor(acc ?? 0),
       ));
     }
     // precompute station labels (must not look up inherited widgets during

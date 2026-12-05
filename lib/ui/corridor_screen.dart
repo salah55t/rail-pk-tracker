@@ -1,10 +1,16 @@
 // ignore_for_file: deprecated_member_use
 
 /// Main screen: full-line neon corridor view on a black background with the
-/// live train as a red dot, station names along the line, and a dark HUD
-/// showing PK, speed and the ETA to the next station. Position/broadcast
-/// updates follow the configured cadence (default: every 20 s).
+/// live position dot, station names along the line, and a dark HUD showing
+/// PK, speed and the ETA to the next station.
+///
+/// GPS is ALWAYS live at the max rate the receiver delivers (~1 Hz): the dot
+/// updates on every fix, NEVER disappears (raw marker even off-rail, edge
+/// clamp when off-canvas), fades pale while no update comes (staleness),
+/// changes color with the GPS signal quality and pulses while fresh.
 library;
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,9 +33,44 @@ class CorridorScreen extends ConsumerStatefulWidget {
   ConsumerState<CorridorScreen> createState() => _CorridorScreenState();
 }
 
+/// GPS dot visual state machine (recomputed every build + 2 Hz ticker),
+/// modeled on OpenTracks' signal states (fix/bad/lost, 30 s lost window):
+///  fresh  : fix younger than 5 s  — full color + live pulse ripple
+///  stale  : 5–30 s since last fix — fade toward 0.35 + dashed ring
+///  lost   : > 30 s without a fix  — gray, last known position only
+typedef _GpsVisual = ({
+  bool hasFix,
+  Color color,
+  double fade,
+  bool fresh,
+  bool stale,
+  bool lost,
+  double ageS,
+  double accM,
+});
+
 class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   bool _tracking = false;
   bool _starting = false;
+  Timer? _uiTicker;
+
+  /// 2 Hz staleness ticker: keeps the GPS dot fade, the signal chip and the
+  /// last-update age live even when no new fix arrives (OpenTracks-style
+  /// 30 s signal-lost window). Cheap: one setState, painter repaints twice
+  /// a second at most.
+  @override
+  void initState() {
+    super.initState();
+    _uiTicker = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _uiTicker?.cancel();
+    super.dispose();
+  }
 
   /// Strip view: auto-rotate the corridor along the screen's long axis so
   /// the 334 km line fills the screen and PK increases downward. Toggleable
@@ -205,7 +246,7 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     final settings = ref.watch(appSettingsProvider);
 
     final snap = snapAsync.asData?.value;
-    final hasFix = snap != null && (snap['raw_lat'] as double? ?? 0) != 0;
+    final gps = _gpsVisualState(snap);
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -246,9 +287,9 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
             error: (e, _) => Center(
                 child: Text('Corridor load error: $e',
                     style: const TextStyle(color: Colors.redAccent))),
-            data: (corridor) => _buildCorridorView(corridor, snap, hasFix),
+            data: (corridor) => _buildCorridorView(corridor, snap, gps),
           )),
-          _buildHud(l, snap, hasFix, settings),
+          _buildHud(l, snap, gps, settings),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -267,14 +308,56 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     );
   }
 
-  Widget _buildCorridorView(
-      CorridorData corridor, Map<String, dynamic>? snap, bool hasFix) {
+  /// GPS dot visual state machine (recomputed every build + 2 Hz ticker),
+  /// modeled on OpenTracks' signal states (fix/bad/lost, 30 s lost window):
+  ///  fresh  : fix younger than 5 s  — full color + live pulse ripple
+  ///  stale  : 5–30 s since last fix — fade toward 0.35 + dashed ring
+  ///  lost   : > 30 s without a fix  — gray, last known position only
+  _GpsVisual _gpsVisualState(Map<String, dynamic>? snap) {
+    final hasFix = snap != null && (snap['raw_lat'] as double? ?? 0) != 0;
+    final accM = hasFix ? ((snap?['accuracy_m'] as num?) ?? 0).toDouble() : 0.0;
+    final fixTs = hasFix ? ((snap?['timestamp'] as num?) ?? 0).toInt() : 0;
+    final ageS = fixTs > 0
+        ? (DateTime.now().millisecondsSinceEpoch - fixTs) / 1000.0
+        : double.infinity;
+    final lost = hasFix && ageS > 30;
+    final stale = hasFix && !lost && ageS > 5;
+    final fresh = hasFix && !stale && !lost;
+    final staleT = ((ageS - 5) / 25).clamp(0.0, 1.0).toDouble();
+    final fade = stale ? 1.0 - 0.65 * staleT : (lost ? 0.35 : 1.0);
+    final color = !hasFix || lost
+        ? const Color(0xFF9E9E9E)
+        : CorridorPainter.signalColor(accM);
+    return (
+      hasFix: hasFix,
+      color: color,
+      fade: fade,
+      fresh: fresh,
+      stale: stale,
+      lost: lost,
+      ageS: ageS,
+      accM: accM,
+    );
+  }
+
+  String _signalLabel(_GpsVisual g, AppLocalizations l) {
+    if (!g.hasFix) return _tracking ? l.gpsAcquiring : l.waitingGps;
+    if (g.lost) return l.gpsLost;
+    if (g.stale) return l.gpsStale;
+    if (g.accM <= 10) return l.gpsSignalExcellent;
+    if (g.accM <= 25) return l.gpsSignalGood;
+    if (g.accM <= 60) return l.gpsSignalFair;
+    return l.gpsSignalPoor;
+  }
+
+  Widget _buildCorridorView(CorridorData corridor,
+      Map<String, dynamic>? snap, _GpsVisual gps) {
     final trains = <TrainDot>[];
-    if (hasFix && snap != null) {
+    if (gps.hasFix && snap != null) {
       final status = (snap['status'] as String?) ?? 'noFix';
       // Trust chain: only a snapped/estimated/stopped result may draw the
-      // red train dot ON the line. An off-track / low-accuracy fix renders
-      // as the blue "you are here" marker at the RAW position instead —
+      // train dot ON the line. An off-track / low-accuracy fix renders
+      // as the "you are here" marker at the RAW position instead —
       // this kills the old fake "PK 0/1" flash at the corridor start.
       final trusted = status == 'onTrack' ||
           status == 'estimated' ||
@@ -291,6 +374,12 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         // The dashed connector toward the nearest rail point is drawn only
         // for a real off-track snap (nearest chainage is meaningful).
         hasAnchor: trusted || status == 'offTrack',
+        // Signal-aware rendering: quality color, staleness fade, live pulse.
+        // The dot NEVER disappears — even off-rail / off-canvas.
+        color: gps.color,
+        opacity: gps.fade,
+        fresh: gps.fresh,
+        stale: gps.stale,
       ));
     }
     // precompute station labels (must not look up inherited widgets during
@@ -311,7 +400,8 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   }
 
   Widget _buildHud(AppLocalizations l, Map<String, dynamic>? snap,
-      bool hasFix, AppSettings settings) {
+      _GpsVisual gps, AppSettings settings) {
+    final hasFix = gps.hasFix;
     final queueCount = snap != null ? (snap['queued'] as int? ?? 0) : 0;
     final status = snap != null ? (snap['status'] as String? ?? 'noFix') : 'noFix';
     final offTrack = status == 'offTrack';
@@ -321,6 +411,12 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     final etaMin = speedKmh > 2 && distNextKm > 0 ? distNextKm / speedKmh * 60 : 0.0;
     final offsetKm =
         (((snap?['offset_m'] as num?) ?? 0).toDouble() / 1000).clamp(0.0, 9999.0);
+
+    // GPS signal chip: color = quality (fresh) / gray (stale-lost).
+    final gpsColor = !hasFix
+        ? (_tracking ? const Color(0xFFFFAB00) : Colors.grey.shade600)
+        : (gps.stale || gps.lost ? Colors.grey.shade600 : gps.color);
+    final gpsLabel = _signalLabel(gps, l);
 
     return Container(
       color: const Color(0xFF050505),
@@ -392,12 +488,49 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
             ]),
           ]),
           const SizedBox(height: 6),
+          // Live GPS signal chip: colored dot + quality label + the age of
+          // the last fix (the "is this position fresh?" answer at a glance).
+          Row(children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: gpsColor.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: gpsColor, width: 1),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: gpsColor,
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(color: gpsColor, blurRadius: 6)],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(gpsLabel,
+                    style: TextStyle(color: gpsColor, fontSize: 11)),
+              ]),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                hasFix && !gps.lost
+                    ? '${l.lastUpdate}: ${l.secondsShort(gps.ageS.round())}'
+                    : '',
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ]),
+          const SizedBox(height: 6),
           Text(
             !hasFix
-                ? '${l.accuracy}: ${((snap?['accuracy_m'] as num?) ?? 0).toStringAsFixed(0)} m'
+                ? '${l.accuracy}: ${gps.accM.toStringAsFixed(0)} m'
                 : offTrack
                     // The raw GPS position IS shown on the canvas as the
-                    // blue marker — even outside the rail.
+                    // "you are here" marker — even outside the rail.
                     ? l.offTrackNearest(offsetKm.toStringAsFixed(1))
                     : '${_directionText(snap?['direction'] as String? ?? 'stopped', l)}'
                         ' | ${l.nextStation}: ${_stationName(snap)} '

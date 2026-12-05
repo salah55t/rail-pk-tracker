@@ -44,12 +44,34 @@ void main() {
   late CorridorData c;
   setUp(() => c = syntheticCorridor());
 
-  test('cold start snap on track', () {
+  test('cold start snap on track after 2 consecutive good fixes', () {
     final s = TrackSnapper(c);
-    final r = s.process(fixAt(c, 50000, ts: 1000));
-    expect(r.status, TrackStatus.onTrack);
-    expect(r.pkM, closeTo(50000, 30));
-    expect(r.info, 'cold_snap');
+    // Warm-up: the FIRST good fix only warms the lock up (never trust a
+    // single first fix — FixFilter/OpenTracks practice), the second one
+    // within the adaptive threshold completes the cold-start lock-in.
+    final r1 = s.process(fixAt(c, 50000, ts: 1000));
+    expect(r1.status, TrackStatus.noFix);
+    expect(r1.info, 'warmup');
+    // The raw position is already visible from the first fix.
+    expect(r1.lastRawLat, isNot(0.0));
+    final r2 = s.process(fixAt(c, 50000, ts: 2000));
+    expect(r2.status, TrackStatus.onTrack);
+    expect(r2.pkM, closeTo(50000, 30));
+    expect(r2.info, 'cold_snap');
+  });
+
+  test('cold start warm-up resets when the second fix is out of threshold',
+      () {
+    final s = TrackSnapper(c);
+    s.process(fixAt(c, 50000, ts: 1000)); // warmup
+    final r = s.process(fixAt(c, 50000, ts: 2000, lateralM: 120)); // miss
+    expect(r.status, isNot(TrackStatus.onTrack));
+    expect(r.info, 'cold_miss');
+    // a fresh pair of good fixes locks in afterwards
+    s.process(fixAt(c, 50000, ts: 3000));
+    final r2 = s.process(fixAt(c, 50000, ts: 4000));
+    expect(r2.status, TrackStatus.onTrack);
+    expect(r2.info, 'cold_snap');
   });
 
   test('cold start far off line does not snap', () {

@@ -48,6 +48,11 @@ class SnapperConfig {
   final int directionWindowSamples;
   final double directionMinDeltaM;
   final double stopSpeedMs;
+  /// Consecutive in-threshold fixes required before the FIRST snap is
+  /// accepted. Never trust a single first fix (best practice quoted from
+  /// live_train_tracking's FixFilter `reanchorAfter = 3` and OpenTracks'
+  /// accuracy gate): with ~1 Hz fixes the lock-in costs ~2 s.
+  final int coldLockFixes;
 
   const SnapperConfig({
     this.baseThresholdM = 35,
@@ -63,6 +68,7 @@ class SnapperConfig {
     this.directionWindowSamples = 5,
     this.directionMinDeltaM = 25,
     this.stopSpeedMs = 0.6,
+    this.coldLockFixes = 2,
   });
 }
 
@@ -113,6 +119,7 @@ class TrackSnapper {
   double? _lastPk;
   double? _lastOffset;
   double? _prevRawPk; // raw projection of the previous fix (anti-jump baseline)
+  int _consecCold = 0; // consecutive good fixes toward the cold-start lock
   int _strikes = 0;
   int _lastFixTs = 0;
   double _lastSpeedMs = 0;
@@ -157,18 +164,35 @@ class TrackSnapper {
         .clamp(0.0, config.adaptiveMaxM);
 
     if (_lastPk == null) {
-      // cold start: accept only when within threshold
+      // cold start: lock-in needs N consecutive in-threshold fixes
+      // (warm-up). Never trust a single first fix — even a fresh one can be
+      // a noisy outlier. The adaptive threshold already accounts for the
+      // fix accuracy (max(35 m, 1.5 x accuracy)) and the controller's age
+      // gate killed any cached fix, so two consecutive in-threshold fixes
+      // are solid evidence of a real position. The raw position is always
+      // recorded so the UI marker is visible from the very first fix.
       if (hit.offsetM > config.windowM) {
         // The first fix is kilometres off the line: no grace period, no fake
         // PK flash — immediately OFF_TRACK anchored on the nearest chainage.
+        _consecCold = 0;
         _status = TrackStatus.offTrack;
         _info = 'cold_far';
         _followIfOffTrack(hit, fix, speed);
       } else if (hit.offsetM <= threshold) {
-        _accept(hit, fix, speed);
-        _status = TrackStatus.onTrack;
-        _info = 'cold_snap';
+        _consecCold++;
+        if (_consecCold >= config.coldLockFixes) {
+          _accept(hit, fix, speed);
+          _status = TrackStatus.onTrack;
+          _info = 'cold_snap';
+        } else {
+          // warming up: stay NO_FIX (the UI draws the raw "you are here"
+          // marker) and record the raw position.
+          _status = TrackStatus.noFix;
+          _info = 'warmup';
+          _lastRaw = [fix.lat, fix.lon];
+        }
       } else {
+        _consecCold = 0;
         _strikes++;
         _info = 'cold_miss';
         if (_strikes >= config.offTrackStrikes) {

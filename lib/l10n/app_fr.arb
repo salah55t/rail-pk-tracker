@@ -101,7 +101,7 @@
       }
     }
   },
-  "updateEverySeconds": "Mise à jour et envoi toutes les {n} s",
+  "updateEverySeconds": "Envoi à Firebase toutes les {n} s (le GPS se met à jour en continu)",
   "@updateEverySeconds": {
     "placeholders": {
       "n": {
@@ -127,5 +127,14 @@
     }
   },
   "locateMe": "Afficher ma position GPS",
-  "fullView": "Retour à la vue complète de la ligne"
+  "fullView": "Retour à la vue complète de la ligne",
+  "gpsSignalExcellent": "Signal excellent",
+  "gpsSignalGood": "Bon signal",
+  "gpsSignalFair": "Signal moyen",
+  "gpsSignalPoor": "Signal faible",
+  "gpsStale": "Données anciennes",
+  "gpsAcquiring": "Acquisition GPS…",
+  "gpsLost": "GPS perdu — dernière position connue",
+  "lastUpdate": "Dernière mise à jour",
+  "secondsShort": "{n} s"
 }

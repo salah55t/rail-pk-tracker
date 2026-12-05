@@ -40,8 +40,21 @@ class TrackingController {
     unawaited(_initPersistedIdentity());
   }
 
-  /// Position/broadcast cadence (default 20 s per product request).
-  static const updateIntervalS = 20;
+  /// MAX-RATE GPS (user request: "اجعل gps يعمل دائما ويتحدث لأقصى حد
+  /// مسموح"). The position stream runs at the provider's native cadence
+  /// (~1 Hz with QUALITY_HIGH_ACCURACY + distanceFilter 0 — the same config
+  /// OpenTracks and the live_train_tracking demo use; Android cannot deliver
+  /// faster than the GPS hardware). Only the FIREBASE broadcast stays on the
+  /// slower, user-configurable cadence (settings.broadcastIntervalSec).
+  ///
+  /// Anti-ghost gate: Android's LocationManager delivers the last-known
+  /// CACHED location as the very first stream callback and geolocator's
+  /// isBetterLocation() always accepts a first fix (no baseline yet). That
+  /// stale cached fix — possibly hours old and kilometres away — is what
+  /// flashed the fake "PK 1" signal before vanishing. Anything older than
+  /// [maxFixAgeMs] (or newer than the clock by a margin) never reaches the
+  /// snapper.
+  static const maxFixAgeMs = 8000;
 
   CorridorData? corridor;
   TrackSnapper? snapper;
@@ -122,9 +135,9 @@ class TrackingController {
         snapper = TrackSnapper(
           corridor!,
           cfg: SnapperConfig(
-            // with a 20 s fix cadence the dead-reckoning (ESTIMATED) state
-            // must not kick in between fixes: only after 1.5x the cadence.
-            deadReckonKickInS: updateIntervalS * 1.5,
+            // With max-rate fixes (~1 Hz) the dead-reckoning (ESTIMATED)
+            // state only kicks in after a real gap: 30 s without any fix.
+            deadReckonKickInS: 30,
           ),
         );
       } catch (e) {
@@ -180,14 +193,16 @@ class TrackingController {
       }
 
       // GPS stream (plain Android LocationManager — no Google Play Services
-      // dependency, no plugin-managed foreground service). A failure here is
-      // non-fatal; the snapper still runs and the UI shows NO_FIX.
+      // dependency, no plugin-managed foreground service). MAX UPDATE RATE:
+      // bestForNavigation maps to LocationRequestCompat.QUALITY_HIGH_ACCURACY
+      // and WITHOUT intervalDuration the LocationManager delivers EVERY
+      // provider fix (~1 Hz) instead of throttling to 20 s. A failure here
+      // is non-fatal; the snapper still runs and the UI shows NO_FIX.
       try {
         _fixSub = Geolocator.getPositionStream(
           locationSettings: AndroidSettings(
-            accuracy: LocationAccuracy.high,
-            distanceFilter: 0,
-            intervalDuration: const Duration(seconds: updateIntervalS),
+            accuracy: LocationAccuracy.bestForNavigation,
+            distanceFilter: 0, // no filter: every provider fix
             forceLocationManager: true,
           ),
         ).listen(_onFix, onError: (Object e) {
@@ -293,6 +308,25 @@ class TrackingController {
 
   void _onFix(Position p) {
     try {
+      // --- anti-ghost gate (fix for the "PK 1 flash then vanish" bug) ---
+      // Android's LocationManager delivers the last-known CACHED location
+      // as the first stream callback and geolocator always accepts a first
+      // fix (isBetterLocation has no baseline yet). Reject stale cached
+      // fixes and mocked positions BEFORE they reach the snapper; the UI
+      // keeps showing the last good position (faded) meanwhile.
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final fixAgeMs = nowMs - p.timestamp.millisecondsSinceEpoch;
+      if (fixAgeMs < -2000 || fixAgeMs > maxFixAgeMs) {
+        debugPrint('CONTROLLER: dropped stale/cached fix '
+            '(age ${fixAgeMs}ms acc=${p.accuracy}m)');
+        TrackingServiceControl.log(
+            'fix dropped: stale/cached age=${fixAgeMs}ms acc=${p.accuracy}m');
+        return;
+      }
+      if (p.isMocked) {
+        TrackingServiceControl.log('fix dropped: mocked position');
+        return;
+      }
       final fix = SnapFix(
         lat: p.latitude,
         lon: p.longitude,

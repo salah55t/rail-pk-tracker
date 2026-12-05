@@ -21,22 +21,36 @@ import 'package:flutter/material.dart';
 import '../models/corridor.dart';
 
 /// One train position to render. Two rendering modes:
-///  - trusted (snapped/estimated/stopped): red neon dot ON the rail at the
-///    snapped chainage + faint blue halo at the raw fix.
-///  - not trusted (off-track / low accuracy / no snap): a BLUE "you are
-///    here" marker at the RAW GPS position — even outside the rail — with
-///    a dashed connector toward the nearest rail point when [hasAnchor].
+///  - trusted (snapped/estimated/stopped): colored neon dot ON the rail at
+///    the snapped chainage + faint halo at the raw fix.
+///  - not trusted (off-track / low accuracy / no snap): a "you are here"
+///    marker at the RAW GPS position — even outside the rail — with a
+///    dashed connector toward the nearest rail point when [hasAnchor].
+///
+/// Signal-aware rendering (user request: colors per GPS quality, pale when
+/// stale, never disappearing):
+///  - [color]: GPS signal-quality color (see [CorridorPainter.signalColor]);
+///    null keeps the legacy scheme (red trusted / blue untrusted).
+///  - [opacity]: 1.0 on a fresh fix, fading toward ~0.3 as the fix ages
+///    (the "pale when no update came" look).
+///  - [fresh]: fix younger than the staleness window → the host draws the
+///    live pulse ripple around this dot.
+///  - [stale]: no update recently → dashed staleness ring around the dot.
 class TrainDot {
   final double pkM;
   final double? rawLat;
   final double? rawLon;
   final double? accuracyM;
   final String label; // PK formatted, shown next to the dot
-  /// True when pkM is a trusted snapped chainage (draw the red train dot).
+  /// True when pkM is a trusted snapped chainage (draw the train dot).
   final bool trusted;
   /// True when pkM is a meaningful anchor (e.g. nearest chainage while
   /// off-track) so the dashed connector may be drawn toward the rail.
   final bool hasAnchor;
+  final Color? color;
+  final double opacity;
+  final bool fresh;
+  final bool stale;
   const TrainDot({
     required this.pkM,
     this.rawLat,
@@ -45,6 +59,10 @@ class TrainDot {
     this.label = '',
     this.trusted = true,
     this.hasAnchor = true,
+    this.color,
+    this.opacity = 1.0,
+    this.fresh = false,
+    this.stale = false,
   });
 }
 
@@ -258,6 +276,18 @@ class CorridorPainter extends CustomPainter {
   static const Color neonRed = Color(0xFFFF1744);
   static const Color youBlue = Color(0xFF2196F3);
 
+  /// GPS signal-quality buckets (accessibility-checked against black;
+  /// thresholds follow OpenTracks' accuracy gate and map-app conventions):
+  ///  excellent ≤ 10 m (cyan), good ≤ 25 m (green), fair ≤ 60 m (amber),
+  ///  poor > 60 m (red), unknown (gray). Shared by the live + watch screens.
+  static Color signalColor(double accM) {
+    if (accM <= 0) return const Color(0xFF9E9E9E);
+    if (accM <= 10) return const Color(0xFF00E5FF);
+    if (accM <= 25) return const Color(0xFF00E676);
+    if (accM <= 60) return const Color(0xFFFFAB00);
+    return const Color(0xFFFF5252);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = Colors.black);
@@ -433,53 +463,98 @@ class CorridorPainter extends CustomPainter {
   void _paintTrains(
       Canvas canvas, CorridorProjection proj, CorridorData c) {
     final vs = viewScale.clamp(1.0, 32.0).toDouble();
+    final viewRect = Offset.zero & proj.size;
+    const edgeMargin = 18.0;
     for (final t in trains) {
+      // Signal-quality color + staleness fade (pale when no update came).
+      final dotColor = t.color ?? (t.trusted ? neonRed : youBlue);
+      final op = t.opacity.clamp(0.25, 1.0).toDouble();
       final rawP = (t.rawLat != null && t.rawLon != null)
           ? proj.posOfLatLng(t.rawLat!, t.rawLon!)
           : null;
 
       if (!t.trusted) {
-        // OFF-TRACK / LOW-ACCURACY: show the REAL position as a blue "you
-        // are here" marker, even when it is kilometres outside the rail.
-        // No red dot on the line (that was the fake PK flash).
+        // OFF-TRACK / LOW-ACCURACY / warm-up: show the REAL position as a
+        // "you are here" marker, even when it is kilometres outside the
+        // rail. The dot must NEVER disappear: when the raw fix falls
+        // outside the canvas, the marker is clamped to the nearest edge
+        // with a direction chevron pointing at the true position.
         if (rawP == null) continue;
+        final inside = viewRect.contains(rawP);
+        final p = inside
+            ? rawP
+            : Offset(
+                rawP.dx
+                    .clamp(edgeMargin,
+                        math.max(edgeMargin, viewRect.right - edgeMargin))
+                    .toDouble(),
+                rawP.dy
+                    .clamp(edgeMargin,
+                        math.max(edgeMargin, viewRect.bottom - edgeMargin))
+                    .toDouble(),
+              );
         final acc = (t.accuracyM ?? 0).clamp(0, 400).toDouble();
         final r = (acc * proj.scale).clamp(6.0, 60.0).toDouble();
-        canvas.drawCircle(rawP, r,
-            Paint()..color = youBlue.withValues(alpha: 0.12));
         canvas.drawCircle(
-            rawP,
+            p, r, Paint()..color = dotColor.withValues(alpha: 0.10 * op));
+        canvas.drawCircle(
+            p,
             r,
             Paint()
-              ..color = youBlue.withValues(alpha: 0.8)
+              ..color = dotColor.withValues(alpha: 0.8 * op)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.4 / vs);
-        // Dashed connector toward the nearest rail point (when anchored).
-        if (t.hasAnchor) {
-          final anchor = proj.posOfPk(c, t.pkM);
-          if (anchor != null) {
+        if (inside) {
+          // Dashed connector toward the nearest rail point (when anchored).
+          if (t.hasAnchor) {
+            final anchor = proj.posOfPk(c, t.pkM);
+            if (anchor != null) {
+              _drawDashedLine(
+                canvas,
+                rawP,
+                anchor,
+                Paint()
+                  ..color = dotColor.withValues(alpha: 0.75 * op)
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = 1.2 / vs,
+                dash: 7 / vs,
+                gap: 6 / vs,
+              );
+            }
+          }
+        } else {
+          // Off-canvas: dashed stub + chevron toward the true position.
+          final dir = rawP - p;
+          final d = dir.distance;
+          if (d > 1) {
+            final u = dir / d;
             _drawDashedLine(
               canvas,
-              rawP,
-              anchor,
+              p,
+              p + u * 34.0,
               Paint()
-                ..color = youBlue.withValues(alpha: 0.75)
+                ..color = dotColor.withValues(alpha: 0.75 * op)
                 ..style = PaintingStyle.stroke
-                ..strokeWidth = 1.2 / vs,
-              dash: 7 / vs,
-              gap: 6 / vs,
+                ..strokeWidth = 1.4 / vs,
+              dash: 5 / vs,
+              gap: 4 / vs,
             );
+            _drawChevron(canvas, p + u * 40.0, u, dotColor, vs, op);
           }
         }
-        // The marker itself: blue dot + white ring, constant screen size.
-        canvas.drawCircle(rawP, 6.5 / vs, Paint()..color = youBlue);
+        // The marker itself: dot + white ring, constant screen size.
         canvas.drawCircle(
-            rawP,
+            p, 6.5 / vs, Paint()..color = dotColor.withValues(alpha: op));
+        canvas.drawCircle(
+            p,
             6.5 / vs,
             Paint()
-              ..color = Colors.white
+              ..color = Colors.white.withValues(alpha: 0.9 * op)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.8 / vs);
+        if (t.stale) {
+          _drawStaleRing(canvas, p, 10.5 / vs, vs, op);
+        }
         continue;
       }
 
@@ -496,25 +571,31 @@ class CorridorPainter extends CustomPainter {
             rawP,
             r,
             Paint()
-              ..color = youBlue.withValues(alpha: 0.25)
+              ..color = dotColor.withValues(alpha: 0.22 * op)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.4 / vs);
       }
 
+      // Train dot: the color reflects the GPS signal quality and fades
+      // (pale) while no fresh update arrives — the dot never disappears.
       canvas.drawCircle(
           snapped,
           16 / vs,
           Paint()
-            ..color = neonRed.withValues(alpha: 0.35)
+            ..color = dotColor.withValues(alpha: 0.35 * op)
             ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, 10 / vs));
-      canvas.drawCircle(snapped, 7 / vs, Paint()..color = neonRed);
+      canvas.drawCircle(
+          snapped, 7 / vs, Paint()..color = dotColor.withValues(alpha: op));
       canvas.drawCircle(
           snapped,
           7 / vs,
           Paint()
-            ..color = Colors.white.withValues(alpha: 0.9)
+            ..color = Colors.white.withValues(alpha: 0.9 * op)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.6 / vs);
+      if (t.stale) {
+        _drawStaleRing(canvas, snapped, 12.5 / vs, vs, op);
+      }
 
       if (t.label.isNotEmpty) {
         final tp = TextPainter(
@@ -522,7 +603,7 @@ class CorridorPainter extends CustomPainter {
               text: t.label,
               style: TextStyle(
                   fontSize: 12 / vs,
-                  color: neonRed,
+                  color: dotColor.withValues(alpha: math.max(0.35, op)),
                   fontFamily: 'monospace',
                   fontWeight: FontWeight.bold)),
           textDirection: TextDirection.ltr,
@@ -530,6 +611,42 @@ class CorridorPainter extends CustomPainter {
         tp.paint(canvas, snapped.translate(-tp.width / 2, -tp.height - 18 / vs));
       }
     }
+  }
+
+  /// Dashed staleness ring (Google-Maps "old location" look).
+  void _drawStaleRing(
+      Canvas canvas, Offset c, double r, double vs, double op) {
+    final paint = Paint()
+      ..color = Colors.grey.withValues(alpha: 0.8 * op)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4 / vs;
+    final path = Path()..addOval(Rect.fromCircle(center: c, radius: r));
+    for (final m in path.computeMetrics()) {
+      var dist = 0.0;
+      while (dist < m.length) {
+        final end = math.min(dist + 4 / vs, m.length);
+        canvas.drawPath(m.extractPath(dist, end), paint);
+        dist = end + 3.5 / vs;
+      }
+    }
+  }
+
+  /// Small chevron arrow pointing along [u] (used by the edge-clamped
+  /// off-canvas marker to point at the true GPS position).
+  void _drawChevron(Canvas canvas, Offset tip, Offset u, Color color,
+      double vs, double op) {
+    // perpendicular
+    final per = Offset(-u.dy, u.dx);
+    final a = tip - u * (7.0 / vs) + per * (5.0 / vs);
+    final b = tip - u * (7.0 / vs) - per * (5.0 / vs);
+    final paint = Paint()
+      ..color = color.withValues(alpha: 0.9 * op)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0 / vs
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawLine(a, tip, paint);
+    canvas.drawLine(tip, b, paint);
   }
 
   /// Straight dashed segment (for the you-marker → rail connector).
@@ -557,7 +674,11 @@ class CorridorPainter extends CustomPainter {
           old.trains[i].rawLon != trains[i].rawLon ||
           old.trains[i].label != trains[i].label ||
           old.trains[i].trusted != trains[i].trusted ||
-          old.trains[i].hasAnchor != trains[i].hasAnchor) {
+          old.trains[i].hasAnchor != trains[i].hasAnchor ||
+          old.trains[i].color != trains[i].color ||
+          old.trains[i].opacity != trains[i].opacity ||
+          old.trains[i].fresh != trains[i].fresh ||
+          old.trains[i].stale != trains[i].stale) {
         return true;
       }
     }

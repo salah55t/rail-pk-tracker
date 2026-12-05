@@ -417,7 +417,7 @@ abstract class AppLocalizations {
   /// No description provided for @updateEverySeconds.
   ///
   /// In en, this message translates to:
-  /// **'Position update and broadcast every {n} s'**
+  /// **'Broadcast to Firebase every {n} s (GPS itself always updates at max rate)'**
   String updateEverySeconds(int n);
 
   /// No description provided for @errorLog.
@@ -491,6 +491,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Back to full line view'**
   String get fullView;
+
+  /// No description provided for @gpsSignalExcellent.
+  ///
+  /// In en, this message translates to:
+  /// **'Excellent signal'**
+  String get gpsSignalExcellent;
+
+  /// No description provided for @gpsSignalGood.
+  ///
+  /// In en, this message translates to:
+  /// **'Good signal'**
+  String get gpsSignalGood;
+
+  /// No description provided for @gpsSignalFair.
+  ///
+  /// In en, this message translates to:
+  /// **'Fair signal'**
+  String get gpsSignalFair;
+
+  /// No description provided for @gpsSignalPoor.
+  ///
+  /// In en, this message translates to:
+  /// **'Poor signal'**
+  String get gpsSignalPoor;
+
+  /// No description provided for @gpsStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Data outdated'**
+  String get gpsStale;
+
+  /// No description provided for @gpsAcquiring.
+  ///
+  /// In en, this message translates to:
+  /// **'Acquiring GPS…'**
+  String get gpsAcquiring;
+
+  /// No description provided for @gpsLost.
+  ///
+  /// In en, this message translates to:
+  /// **'GPS lost — last known position'**
+  String get gpsLost;
+
+  /// No description provided for @lastUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Last update'**
+  String get lastUpdate;
+
+  /// No description provided for @secondsShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} s'**
+  String secondsShort(int n);
 }
 
 class _AppLocalizationsDelegate

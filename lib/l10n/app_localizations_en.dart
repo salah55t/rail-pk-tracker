@@ -185,7 +185,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String updateEverySeconds(int n) {
-    return 'Position update and broadcast every $n s';
+    return 'Broadcast to Firebase every $n s (GPS itself always updates at max rate)';
   }
 
   @override
@@ -225,4 +225,33 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fullView => 'Back to full line view';
+
+  @override
+  String get gpsSignalExcellent => 'Excellent signal';
+
+  @override
+  String get gpsSignalGood => 'Good signal';
+
+  @override
+  String get gpsSignalFair => 'Fair signal';
+
+  @override
+  String get gpsSignalPoor => 'Poor signal';
+
+  @override
+  String get gpsStale => 'Data outdated';
+
+  @override
+  String get gpsAcquiring => 'Acquiring GPS…';
+
+  @override
+  String get gpsLost => 'GPS lost — last known position';
+
+  @override
+  String get lastUpdate => 'Last update';
+
+  @override
+  String secondsShort(int n) {
+    return '$n s';
+  }
 }

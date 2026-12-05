@@ -101,7 +101,7 @@
       }
     }
   },
-  "updateEverySeconds": "Position update and broadcast every {n} s",
+  "updateEverySeconds": "Broadcast to Firebase every {n} s (GPS itself always updates at max rate)",
   "@updateEverySeconds": {
     "placeholders": {
       "n": {
@@ -127,5 +127,21 @@
     }
   },
   "locateMe": "Show my GPS position",
-  "fullView": "Back to full line view"
+  "fullView": "Back to full line view",
+  "gpsSignalExcellent": "Excellent signal",
+  "gpsSignalGood": "Good signal",
+  "gpsSignalFair": "Fair signal",
+  "gpsSignalPoor": "Poor signal",
+  "gpsStale": "Data outdated",
+  "gpsAcquiring": "Acquiring GPS…",
+  "gpsLost": "GPS lost — last known position",
+  "lastUpdate": "Last update",
+  "secondsShort": "{n} s",
+  "@secondsShort": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

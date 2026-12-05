@@ -185,7 +185,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String updateEverySeconds(int n) {
-    return 'تحديث الموضع والإرسال كل $n ثانية';
+    return 'الإرسال إلى Firebase كل $n ثانية (تتبع GPS يتحدث دائماً بأقصى معدل)';
   }
 
   @override
@@ -225,4 +225,33 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get fullView => 'العودة إلى العرض الكامل للخط';
+
+  @override
+  String get gpsSignalExcellent => 'إشارة ممتازة';
+
+  @override
+  String get gpsSignalGood => 'إشارة جيدة';
+
+  @override
+  String get gpsSignalFair => 'إشارة متوسطة';
+
+  @override
+  String get gpsSignalPoor => 'إشارة ضعيفة';
+
+  @override
+  String get gpsStale => 'بيانات قديمة';
+
+  @override
+  String get gpsAcquiring => 'جارٍ اكتساب إشارة GPS…';
+
+  @override
+  String get gpsLost => 'انقطع GPS — آخر موقع معروف';
+
+  @override
+  String get lastUpdate => 'آخر تحديث';
+
+  @override
+  String secondsShort(int n) {
+    return '$n ث';
+  }
 }

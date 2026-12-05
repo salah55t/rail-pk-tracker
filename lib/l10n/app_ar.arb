@@ -101,7 +101,7 @@
       }
     }
   },
-  "updateEverySeconds": "تحديث الموضع والإرسال كل {n} ثانية",
+  "updateEverySeconds": "الإرسال إلى Firebase كل {n} ثانية (تتبع GPS يتحدث دائماً بأقصى معدل)",
   "@updateEverySeconds": {
     "placeholders": {
       "n": {
@@ -127,5 +127,14 @@
     }
   },
   "locateMe": "إظهار موقعي",
-  "fullView": "العودة إلى العرض الكامل للخط"
+  "fullView": "العودة إلى العرض الكامل للخط",
+  "gpsSignalExcellent": "إشارة ممتازة",
+  "gpsSignalGood": "إشارة جيدة",
+  "gpsSignalFair": "إشارة متوسطة",
+  "gpsSignalPoor": "إشارة ضعيفة",
+  "gpsStale": "بيانات قديمة",
+  "gpsAcquiring": "جارٍ اكتساب إشارة GPS…",
+  "gpsLost": "انقطع GPS — آخر موقع معروف",
+  "lastUpdate": "آخر تحديث",
+  "secondsShort": "{n} ث"
 }
