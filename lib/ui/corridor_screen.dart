@@ -355,10 +355,11 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     final trains = <TrainDot>[];
     if (gps.hasFix && snap != null) {
       final status = (snap['status'] as String?) ?? 'noFix';
-      // Trust chain: only a snapped/estimated/stopped result may draw the
-      // train dot ON the line. An off-track / low-accuracy fix renders
-      // as the "you are here" marker at the RAW position instead —
-      // this kills the old fake "PK 0/1" flash at the corridor start.
+      // Trust chain: only a snapped/estimated/stopped result may display a
+      // PK label + rail anchor. An off-track / low-accuracy fix renders as
+      // the "you are here" marker at the RAW position instead — this kills
+      // the old fake "PK 0/1" flash at the corridor start. Either way the
+      // MAIN marker sits at the exact raw GPS position.
       final trusted = status == 'onTrack' ||
           status == 'estimated' ||
           status == 'stopped';
@@ -383,6 +384,9 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         // Smoothed travel direction (eastbound/westbound/stopped) — draws
         // the heading arrow ahead of the dot while the train is moving.
         direction: (snap['direction'] as String?) ?? 'stopped',
+        // Compass-smooth movement heading (deg from north) — rotates the
+        // location marker with the real direction of travel.
+        headingDeg: (snap['headingDeg'] as num?)?.toDouble(),
       ));
     }
     // precompute station labels (must not look up inherited widgets during

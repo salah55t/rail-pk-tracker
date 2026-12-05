@@ -3,7 +3,8 @@
 /// Neon corridor painter — the whole visual surface of the app:
 /// a black canvas, the Réghaïa → Tadjenant corridor drawn as a glowing
 /// neon-green rail line, station ticks with names along the line, and a
-/// red train dot (plus a faint raw-GPS halo). No tiles, no network.
+/// compass-rotated location marker at the RAW GPS position. No tiles, no
+/// network.
 ///
 /// Zoom-aware rendering: [CorridorPainter.viewScale] is the current
 /// InteractiveViewer zoom. Geometry is drawn in world units (the rail band
@@ -24,12 +25,15 @@ import 'package:flutter/material.dart';
 
 import '../models/corridor.dart';
 
-/// One train position to render. Two rendering modes:
-///  - trusted (snapped/estimated/stopped): colored neon dot ON the rail at
-///    the snapped chainage + faint halo at the raw fix.
-///  - not trusted (off-track / low accuracy / no snap): a "you are here"
-///    marker at the RAW GPS position — even outside the rail — with a
-///    dashed connector toward the nearest rail point when [hasAnchor].
+/// One train position to render. The MAIN location marker is always drawn
+/// at the RAW GPS position — the user's exact location, NOT necessarily on
+/// the rail (navigation-app practice) — and ROTATES with the movement
+/// heading (compass-arrow, Google-Maps blue-arrow style). Extras:
+///  - trusted (snapped/estimated/stopped): a small anchor dot marks the
+///    snapped chainage ON the rail; a faint dashed connector ties the raw
+///    marker to it (the PK value comes from that anchor).
+///  - not trusted (off-track / low accuracy / no snap): a dashed connector
+///    toward the nearest rail point when [hasAnchor].
 ///
 /// Signal-aware rendering (user request: colors per GPS quality, pale when
 /// stale, never disappearing):
@@ -55,10 +59,15 @@ class TrainDot {
   final double opacity;
   final bool fresh;
   final bool stale;
-  /// Smoothed travel direction from the snap engine
-  /// ('eastbound' | 'westbound' | 'stopped') — drives the heading arrow
-  /// drawn ahead of the dot while the train is moving.
+  /// Smoothed discrete travel direction from the snap engine
+  /// ('eastbound' | 'westbound' | 'stopped'). Used to rotate the marker
+  /// along the track tangent when no raw heading is available (watch mode).
   final String direction;
+  /// Compass-smooth movement heading in degrees clockwise from north
+  /// (course over ground). When present, the location marker ROTATES to
+  /// point where the train is actually heading (Google-Maps blue arrow).
+  /// null → fall back to [direction] / plain dot.
+  final double? headingDeg;
   const TrainDot({
     required this.pkM,
     this.rawLat,
@@ -72,6 +81,7 @@ class TrainDot {
     this.fresh = false,
     this.stale = false,
     this.direction = 'stopped',
+    this.headingDeg,
   });
 }
 
@@ -181,6 +191,17 @@ class CorridorProjection {
     }
     if (u == null) return null;
     return (pos, u);
+  }
+
+  /// Maps a geographic heading (degrees, clockwise from north) to the canvas
+  /// angle (radians) of that direction under this projection: the east unit
+  /// maps to (kx, 0), the north unit to (0, -ky), then the optional 90°
+  /// strip rotation is applied. Uniform fit-scale does not change angles.
+  double headingToCanvasAngle(double headingDeg) {
+    final r = headingDeg * math.pi / 180.0;
+    var v = Offset(_kx * math.sin(r), -_ky * math.cos(r));
+    if (rotated) v = _rotate(v);
+    return math.atan2(v.dy, v.dx);
   }
 
   static CorridorProjection build(
@@ -591,26 +612,33 @@ class CorridorPainter extends CustomPainter {
           ? proj.posOfLatLng(t.rawLat!, t.rawLon!)
           : null;
 
+      // Shared marker geometry: the marker lives at the RAW GPS position
+      // (exact location, not necessarily on the rail), clamped to the
+      // canvas edge when far outside, and rotated by the movement heading.
+      final railAt = proj.posOfPk(c, t.pkM);
+      final markerAt = rawP ?? railAt;
+      if (markerAt == null) continue;
+      final inside = viewRect.contains(markerAt);
+      final p = inside
+          ? markerAt
+          : Offset(
+              markerAt.dx
+                  .clamp(edgeMargin,
+                      math.max(edgeMargin, viewRect.right - edgeMargin))
+                  .toDouble(),
+              markerAt.dy
+                  .clamp(edgeMargin,
+                      math.max(edgeMargin, viewRect.bottom - edgeMargin))
+                  .toDouble(),
+            );
+      final angle = _markerAngle(t, proj, c);
+
       if (!t.trusted) {
         // OFF-TRACK / LOW-ACCURACY / warm-up: show the REAL position as a
         // "you are here" marker, even when it is kilometres outside the
-        // rail. The dot must NEVER disappear: when the raw fix falls
-        // outside the canvas, the marker is clamped to the nearest edge
-        // with a direction chevron pointing at the true position.
-        if (rawP == null) continue;
-        final inside = viewRect.contains(rawP);
-        final p = inside
-            ? rawP
-            : Offset(
-                rawP.dx
-                    .clamp(edgeMargin,
-                        math.max(edgeMargin, viewRect.right - edgeMargin))
-                    .toDouble(),
-                rawP.dy
-                    .clamp(edgeMargin,
-                        math.max(edgeMargin, viewRect.bottom - edgeMargin))
-                    .toDouble(),
-              );
+        // rail. The marker must NEVER disappear: when the raw fix falls
+        // outside the canvas, it is clamped to the nearest edge with a
+        // direction chevron pointing at the true position.
         final acc = (t.accuracyM ?? 0).clamp(0, 400).toDouble();
         final r = (acc * proj.scale).clamp(6.0, 60.0).toDouble();
         canvas.drawCircle(
@@ -629,7 +657,7 @@ class CorridorPainter extends CustomPainter {
             if (anchor != null) {
               _drawDashedLine(
                 canvas,
-                rawP,
+                markerAt,
                 anchor,
                 Paint()
                   ..color = dotColor.withValues(alpha: 0.75 * op)
@@ -642,7 +670,7 @@ class CorridorPainter extends CustomPainter {
           }
         } else {
           // Off-canvas: dashed stub + chevron toward the true position.
-          final dir = rawP - p;
+          final dir = markerAt - p;
           final d = dir.distance;
           if (d > 1) {
             final u = dir / d;
@@ -660,16 +688,8 @@ class CorridorPainter extends CustomPainter {
             _drawChevron(canvas, p + u * 40.0, u, dotColor, vs, op);
           }
         }
-        // The marker itself: dot + white ring, constant screen size.
-        canvas.drawCircle(
-            p, 6.5 / vs, Paint()..color = dotColor.withValues(alpha: op));
-        canvas.drawCircle(
-            p,
-            6.5 / vs,
-            Paint()
-              ..color = Colors.white.withValues(alpha: 0.9 * op)
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.8 / vs);
+        // The marker itself: compass-rotated arrow, constant screen size.
+        _drawHeadingMarker(canvas, p, angle, dotColor, vs, op);
         if (t.stale) {
           _drawStaleRing(canvas, p, 10.5 / vs, vs, op);
         }
@@ -692,60 +712,46 @@ class CorridorPainter extends CustomPainter {
               ..color = dotColor.withValues(alpha: 0.22 * op)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.4 / vs);
+        // Faint dashed tie between the EXACT position and the rail anchor
+        // (the PK value lives on that anchor, not on the raw marker).
+        if ((rawP - snapped).distance > 2) {
+          _drawDashedLine(
+            canvas,
+            rawP,
+            snapped,
+            Paint()
+              ..color = dotColor.withValues(alpha: 0.45 * op)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.0 / vs,
+            dash: 4 / vs,
+            gap: 4 / vs,
+          );
+        }
       }
 
-      // Train dot: the color reflects the GPS signal quality and fades
-      // (pale) while no fresh update arrives — the dot never disappears.
+      // Rail anchor dot: where the snap engine seats the train on the line.
+      canvas.drawCircle(snapped, 3.2 / vs,
+          Paint()..color = dotColor.withValues(alpha: 0.6 * op));
       canvas.drawCircle(
           snapped,
+          3.2 / vs,
+          Paint()
+            ..color = Colors.white.withValues(alpha: 0.7 * op)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.9 / vs);
+
+      // Main marker at the EXACT raw GPS position (never forced onto the
+      // rail), compass-rotated with the movement heading. Color reflects
+      // the GPS signal quality and fades (pale) when no update arrives.
+      canvas.drawCircle(
+          p,
           16 / vs,
           Paint()
             ..color = dotColor.withValues(alpha: 0.35 * op)
             ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, 10 / vs));
-      canvas.drawCircle(
-          snapped, 7 / vs, Paint()..color = dotColor.withValues(alpha: op));
-      canvas.drawCircle(
-          snapped,
-          7 / vs,
-          Paint()
-            ..color = Colors.white.withValues(alpha: 0.9 * op)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6 / vs);
+      _drawHeadingMarker(canvas, p, angle, dotColor, vs, op);
       if (t.stale) {
-        _drawStaleRing(canvas, snapped, 12.5 / vs, vs, op);
-      }
-
-      // Heading arrow (user request: show the train's direction of motion):
-      // a small marker ahead of the dot along the track, following the
-      // snap engine's smoothed direction. Eastbound = PK increasing.
-      final dir = t.direction;
-      if (dir == 'eastbound' || dir == 'westbound') {
-        final pt = proj.posTangentOfPk(c, t.pkM);
-        if (pt != null) {
-          final (arrowAt, tangent) = pt;
-          var u = dir == 'westbound' ? -tangent : tangent;
-          final per = Offset(-u.dy, u.dx);
-          final d = 13.5 / vs;
-          final s = 5.0 / vs;
-          final tip = arrowAt + u * d;
-          final b1 = tip - u * s + per * s * 0.85;
-          final b2 = tip - u * s - per * s * 0.85;
-          final arrow = Path()
-            ..moveTo(b1.dx, b1.dy)
-            ..lineTo(tip.dx, tip.dy)
-            ..lineTo(b2.dx, b2.dy)
-            ..close();
-          canvas.drawPath(arrow,
-              Paint()..color = dotColor.withValues(alpha: op));
-          canvas.drawPath(
-            arrow,
-            Paint()
-              ..color = Colors.white.withValues(alpha: 0.9 * op)
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.1 / vs
-              ..strokeJoin = StrokeJoin.round,
-          );
-        }
+        _drawStaleRing(canvas, p, 12.5 / vs, vs, op);
       }
 
       if (t.label.isNotEmpty) {
@@ -769,11 +775,72 @@ class CorridorPainter extends CustomPainter {
                     ..strokeJoin = StrokeJoin.round)),
           textDirection: TextDirection.ltr,
         )..layout();
-        final lp = snapped.translate(-tp.width / 2, -tp.height - 18 / vs);
+        final lp = p.translate(-tp.width / 2, -tp.height - 18 / vs);
         halo.paint(canvas, lp);
         tp.paint(canvas, lp);
       }
     }
+  }
+
+  /// Marker rotation: geographic movement heading mapped through the
+  /// projection (compass-arrow); falls back to the snap engine's discrete
+  /// direction along the track tangent (watch-mode dots carry only that).
+  double? _markerAngle(TrainDot t, CorridorProjection proj, CorridorData c) {
+    if (t.headingDeg != null) return proj.headingToCanvasAngle(t.headingDeg!);
+    if (t.direction == 'eastbound' || t.direction == 'westbound') {
+      final pt = proj.posTangentOfPk(c, t.pkM);
+      if (pt != null) {
+        final (_, tangent) = pt;
+        final u = t.direction == 'westbound' ? -tangent : tangent;
+        return math.atan2(u.dy, u.dx);
+      }
+    }
+    return null;
+  }
+
+  /// Navigation-style location marker (Google-Maps blue-arrow practice):
+  /// a compass arrow that ROTATES with the movement heading. Without a
+  /// heading (never moved / stopped at cold start) it degrades to the
+  /// classic dot + white ring.
+  void _drawHeadingMarker(Canvas canvas, Offset p, double? angle,
+      Color color, double vs, double op) {
+    if (angle == null) {
+      canvas.drawCircle(
+          p, 8 / vs, Paint()..color = color.withValues(alpha: 0.30 * op));
+      canvas.drawCircle(
+          p, 6.5 / vs, Paint()..color = color.withValues(alpha: op));
+      canvas.drawCircle(
+          p,
+          6.5 / vs,
+          Paint()
+            ..color = Colors.white.withValues(alpha: 0.9 * op)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.8 / vs);
+      return;
+    }
+    final cos = math.cos(angle), sin = math.sin(angle);
+    Offset rot(Offset v) =>
+        Offset(v.dx * cos - v.dy * sin, v.dx * sin + v.dy * cos);
+    final r = 10.5 / vs;
+    final tip = rot(Offset(r, 0));
+    final bl = rot(Offset(-r * 0.72, r * 0.66));
+    final notch = rot(Offset(-r * 0.40, 0));
+    final br = rot(Offset(-r * 0.72, -r * 0.66));
+    final arrow = Path()
+      ..moveTo(p.dx + tip.dx, p.dy + tip.dy)
+      ..lineTo(p.dx + bl.dx, p.dy + bl.dy)
+      ..lineTo(p.dx + notch.dx, p.dy + notch.dy)
+      ..lineTo(p.dx + br.dx, p.dy + br.dy)
+      ..close();
+    canvas.drawPath(arrow, Paint()..color = color.withValues(alpha: op));
+    canvas.drawPath(
+      arrow,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.9 * op)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5 / vs
+        ..strokeJoin = StrokeJoin.round,
+    );
   }
 
   /// Dashed staleness ring (Google-Maps "old location" look).
@@ -842,7 +909,8 @@ class CorridorPainter extends CustomPainter {
           old.trains[i].opacity != trains[i].opacity ||
           old.trains[i].fresh != trains[i].fresh ||
           old.trains[i].stale != trains[i].stale ||
-          old.trains[i].direction != trains[i].direction) {
+          old.trains[i].direction != trains[i].direction ||
+          old.trains[i].headingDeg != trains[i].headingDeg) {
         return true;
       }
     }

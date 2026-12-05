@@ -387,6 +387,7 @@ class TrackingController {
       'offset_m': r.offsetM,
       'estimated': r.estimated,
       'direction': r.direction.name,
+      'headingDeg': r.headingDeg,
       'raw_lat': r.lastRawLat,
       'raw_lon': r.lastRawLon,
       'accuracy_m': r.lastAccuracyM,

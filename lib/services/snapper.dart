@@ -85,6 +85,10 @@ class SnapResult {
   final double lastRawLon;
   final double lastAccuracyM;
   final int timestampMs;
+  /// Smoothed movement heading in degrees clockwise from north (circular
+  /// mean of the last movement bearings = course over ground), kept while
+  /// stationary; null until the first real movement sample.
+  final double? headingDeg;
 
   const SnapResult({
     required this.status,
@@ -99,6 +103,7 @@ class SnapResult {
     required this.lastRawLon,
     required this.lastAccuracyM,
     required this.timestampMs,
+    this.headingDeg,
   });
 }
 
@@ -128,6 +133,17 @@ class TrackSnapper {
   String _info = 'init';
   final List<_Trail> _trail = [];
   final List<double> _recentMoveBearings = [];
+  double? _lastHeadingDeg;
+
+  /// Compass-smooth heading (course over ground): circular mean of the last
+  /// movement bearings. Kept while the train is stationary so the marker
+  /// keeps its orientation; null until the first real movement sample.
+  double? get smoothedHeadingDeg {
+    if (_recentMoveBearings.isEmpty) return _lastHeadingDeg;
+    final deg = meanBearingDeg(_recentMoveBearings);
+    if (deg != null) _lastHeadingDeg = deg;
+    return _lastHeadingDeg;
+  }
 
   SnapResult get last => _result(TrackStatus.noFix);
 
@@ -143,13 +159,19 @@ class TrackSnapper {
     final speed = fix.speedMs >= 0 ? fix.speedMs : 0.0;
 
     // movement bearing of this fix vs previous raw position; keep the last 3
-    // so the guard uses a SMOOTHED heading (per-fix bearings are dominated by
-    // GPS noise when the per-step motion is ~ the noise amplitude).
-    if (_lastRaw != null && dtS > 0.2 && speed > 0.2) {
-      _recentMoveBearings
-          .add(bearingDeg(_lastRaw![0], _lastRaw![1], fix.lat, fix.lon));
-      while (_recentMoveBearings.length > 3) {
-        _recentMoveBearings.removeAt(0);
+    // so the marker (and the guard) use a SMOOTHED heading (per-fix bearings
+    // are dominated by GPS noise when the per-step motion is ~ the noise
+    // amplitude). A bearing sample needs either a positive GPS speed OR a
+    // real displacement (>= 4 m) — covers receivers that report speed < 0.
+    if (_lastRaw != null && dtS > 0.2) {
+      final movedM =
+          haversineM(_lastRaw![0], _lastRaw![1], fix.lat, fix.lon);
+      if (speed > 0.2 || movedM >= 4.0) {
+        _recentMoveBearings
+            .add(bearingDeg(_lastRaw![0], _lastRaw![1], fix.lat, fix.lon));
+        while (_recentMoveBearings.length > 3) {
+          _recentMoveBearings.removeAt(0);
+        }
       }
     }
 
@@ -359,6 +381,7 @@ class TrackSnapper {
       estimated: _estimated,
       info: _info,
       direction: _direction,
+      headingDeg: smoothedHeadingDeg,
       nextStation: st,
       distanceToNextKm: st == null ? 0 : ((st.pkM - pk) / 1000).clamp(0.0, 9999.0),
       lastRawLat: raw[0],
