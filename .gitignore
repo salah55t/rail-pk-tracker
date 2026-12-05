@@ -49,3 +49,9 @@ app.*.map.json
 
 # Overpass cache
 tools/.cache/
+
+# Release signing (lives in GitHub Actions secrets, never in the repo)
+android/key.properties
+android/rail-pk-release.keystore
+*.keystore
+*.jks

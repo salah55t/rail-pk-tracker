@@ -34,6 +34,19 @@ jobs:
       - name: Test (PK engine, corridor, outbox, GPX replay)
         run: flutter test
 
+      - name: Restore stable release keystore (consistent signature across builds)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "storeFile=$GITHUB_WORKSPACE/android/rail-pk-release.keystore" > android/key.properties
+          echo "storePassword=$KEYSTORE_PASSWORD" >> android/key.properties
+          echo "keyAlias=$KEY_ALIAS" >> android/key.properties
+          echo "keyPassword=$KEY_PASSWORD" >> android/key.properties
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/rail-pk-release.keystore
+
       - name: Build release APK
         run: flutter build apk --release
 
