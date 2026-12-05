@@ -315,8 +315,8 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   ///  lost   : > 30 s without a fix  — gray, last known position only
   _GpsVisual _gpsVisualState(Map<String, dynamic>? snap) {
     final hasFix = snap != null && (snap['raw_lat'] as double? ?? 0) != 0;
-    final accM = hasFix ? ((snap?['accuracy_m'] as num?) ?? 0).toDouble() : 0.0;
-    final fixTs = hasFix ? ((snap?['timestamp'] as num?) ?? 0).toInt() : 0;
+    final accM = hasFix ? ((snap['accuracy_m'] as num?) ?? 0).toDouble() : 0.0;
+    final fixTs = hasFix ? ((snap['timestamp'] as num?) ?? 0).toInt() : 0;
     final ageS = fixTs > 0
         ? (DateTime.now().millisecondsSinceEpoch - fixTs) / 1000.0
         : double.infinity;
