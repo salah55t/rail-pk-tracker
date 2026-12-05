@@ -189,7 +189,7 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get errorLog => "Journal d'erreurs";
+  String get errorLog => 'Journal d\'erreurs';
 
   @override
   String get viewLog => 'Afficher le journal';

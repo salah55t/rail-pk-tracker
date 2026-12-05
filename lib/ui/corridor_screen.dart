@@ -380,6 +380,9 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         opacity: gps.fade,
         fresh: gps.fresh,
         stale: gps.stale,
+        // Smoothed travel direction (eastbound/westbound/stopped) — draws
+        // the heading arrow ahead of the dot while the train is moving.
+        direction: (snap['direction'] as String?) ?? 'stopped',
       ));
     }
     // precompute station labels (must not look up inherited widgets during

@@ -6,11 +6,15 @@
 /// red train dot (plus a faint raw-GPS halo). No tiles, no network.
 ///
 /// Zoom-aware rendering: [CorridorPainter.viewScale] is the current
-/// InteractiveViewer zoom. Geometry is drawn in world units (the rail line
-/// thickens as you zoom in), while text, dots and ticks are drawn at
+/// InteractiveViewer zoom. Geometry is drawn in world units (the rail band
+/// thickens as you zoom in, with an extra super-linear boost so the line
+/// reads boldly at high zoom), while text, dots and ticks are drawn at
 /// 1/viewScale so they keep a CONSTANT size on screen. Station labels are
-/// placed greedily with collision culling: as you zoom in, points spread
-/// apart and more labels fit — crowded labels can never overlap.
+/// bigger + weightier with a dark halo (map-label practice) and are placed
+/// greedily with collision culling: as you zoom in, points spread apart and
+/// more labels fit — crowded labels can never overlap. Dark direction
+/// chevrons along the line and a heading arrow on the moving train dot show
+/// the direction of travel (increasing PK = Réghaïa → Tadjenanet eastbound).
 library;
 
 import 'dart:math' as math;
@@ -51,6 +55,10 @@ class TrainDot {
   final double opacity;
   final bool fresh;
   final bool stale;
+  /// Smoothed travel direction from the snap engine
+  /// ('eastbound' | 'westbound' | 'stopped') — drives the heading arrow
+  /// drawn ahead of the dot while the train is moving.
+  final String direction;
   const TrainDot({
     required this.pkM,
     this.rawLat,
@@ -63,6 +71,7 @@ class TrainDot {
     this.opacity = 1.0,
     this.fresh = false,
     this.stale = false,
+    this.direction = 'stopped',
   });
 }
 
@@ -135,6 +144,43 @@ class CorridorProjection {
       t = ((pk - cum[lo]) / segLen).clamp(0.0, 1.0).toDouble();
     }
     return Offset.lerp(line[lo], line[hi], t);
+  }
+
+  /// Canvas position + unit tangent pointing toward INCREASING PK, at a
+  /// chainage. Used by the direction chevrons along the rail and the
+  /// heading arrow on the moving train dot.
+  (Offset, Offset)? posTangentOfPk(CorridorData corridor, double pkM) {
+    final cum = corridor.cumDistM;
+    if (cum.length < 2 || line.length != cum.length) return null;
+    final pk = pkM.clamp(0.0, corridor.lengthM).toDouble();
+    var lo = 0, hi = cum.length - 1;
+    while (lo < hi - 1) {
+      final mid = (lo + hi) ~/ 2;
+      if (cum[mid] <= pk) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    final segLen = cum[hi] - cum[lo];
+    var t = 0.0;
+    if (segLen > 0) {
+      t = ((pk - cum[lo]) / segLen).clamp(0.0, 1.0).toDouble();
+    }
+    final Offset pos = Offset.lerp(line[lo], line[hi], t) ?? line[lo];
+    // Unit tangent of the local segment; when the segment is degenerate
+    // (duplicated points) look at the nearest usable neighbour segment.
+    Offset? u;
+    for (var k = hi; k < line.length - 1 && u == null; k++) {
+      final d = line[k + 1] - line[k];
+      if (d.distance > 1e-6) u = d / d.distance;
+    }
+    for (var k = lo; k > 0 && u == null; k--) {
+      final d = line[k] - line[k - 1];
+      if (d.distance > 1e-6) u = d / d.distance;
+    }
+    if (u == null) return null;
+    return (pos, u);
   }
 
   static CorridorProjection build(
@@ -267,7 +313,7 @@ class CorridorPainter extends CustomPainter {
     this.viewScale = 1.0,
     this.rotateToFit = true,
     this.proj,
-    this.labelFontSize = 10,
+    this.labelFontSize = 13,
     this.showStationNames = true,
     this.showPkTicks = true,
   });
@@ -298,13 +344,21 @@ class CorridorPainter extends CustomPainter {
             rotateToFit: rotateToFit);
     if (p.line.length < 2) return;
 
-    _paintRail(canvas, p);
+    _paintRail(canvas, p, corridor);
     if (showPkTicks) _paintPkTicks(canvas, p, corridor);
     if (showStationNames) _paintStations(canvas, p);
     _paintTrains(canvas, p, corridor);
   }
 
-  void _paintRail(Canvas canvas, CorridorProjection proj) {
+  void _paintRail(
+      Canvas canvas, CorridorProjection proj, CorridorData c) {
+    final vs = viewScale.clamp(1.0, 32.0).toDouble();
+    // Zoom-reactive thickness (user request: the rail reads THICKER when
+    // zooming in). Geometry is drawn in world units so it already scales
+    // linearly with the InteractiveViewer zoom; [boost] adds a gentle
+    // super-linear growth (capped at 2.2×) so the band stays bold but
+    // tasteful at extreme zooms.
+    final boost = (1.0 + (vs - 1) * 0.09).clamp(1.0, 2.2).toDouble();
     final path = Path()..addPolygon(proj.line, false);
 
     canvas.drawPath(
@@ -312,30 +366,73 @@ class CorridorPainter extends CustomPainter {
       Paint()
         ..color = neonGreen.withValues(alpha: 0.20)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 14
+        ..strokeWidth = 15 * boost
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
-        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 14),
+        ..maskFilter =
+            ui.MaskFilter.blur(ui.BlurStyle.normal, 14 * boost),
     );
     canvas.drawPath(
       path,
       Paint()
         ..color = neonGreen.withValues(alpha: 0.45)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 7
+        ..strokeWidth = 8.5 * boost
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
-        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 5),
+        ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, 5 * boost),
     );
     canvas.drawPath(
       path,
       Paint()
         ..color = neonGreen
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4
+        ..strokeWidth = 3.0 * boost
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
+    _paintDirectionChevrons(canvas, proj, c, vs, boost);
+  }
+
+  /// Direction-of-travel chevrons (user request) — dark marks along the
+  /// bright band, always pointing toward INCREASING PK (Réghaïa →
+  /// Tadjenanet, eastbound). Sized relative to the band and spaced in
+  /// screen pixels so density and readability hold at every zoom
+  /// (navigation-app route-arrow practice).
+  void _paintDirectionChevrons(Canvas canvas, CorridorProjection proj,
+      CorridorData c, double vs, double boost) {
+    if (proj.scale <= 0) return;
+    final coreW = 3.0 * boost;
+    final chevW = coreW * 1.35 + 2.5; // world units — grows with the band
+    final spacingScreen = math.max(96.0, chevW * vs * 2.4);
+    final spacingM = spacingScreen / (proj.scale * vs);
+    if (spacingM <= 0 || !spacingM.isFinite) return;
+    if (c.lengthM / spacingM > 400) return; // safety cap
+    final strokeW =
+        math.max(1.2, coreW * 0.28).clamp(1.2, 3.2).toDouble();
+    final paint = Paint()
+      ..color = const Color(0xFF0A140A).withValues(alpha: 0.9)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeW
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (double m = spacingM; m < c.lengthM; m += spacingM) {
+      final pt = proj.posTangentOfPk(c, m);
+      if (pt == null) continue;
+      final (p, u) = pt;
+      final n = Offset(-u.dy, u.dx);
+      final tip = p + u * (chevW * 0.42);
+      final back = p - u * (chevW * 0.42);
+      canvas.drawPath(
+        Path()
+          ..moveTo((back + n * (chevW * 0.5)).dx,
+              (back + n * (chevW * 0.5)).dy)
+          ..lineTo(tip.dx, tip.dy)
+          ..lineTo((back - n * (chevW * 0.5)).dx,
+              (back - n * (chevW * 0.5)).dy),
+        paint,
+      );
+    }
   }
 
   void _paintPkTicks(Canvas canvas, CorridorProjection proj, CorridorData c) {
@@ -365,7 +462,7 @@ class CorridorPainter extends CustomPainter {
         text: TextSpan(
             text: '$km',
             style: TextStyle(
-                fontSize: 8 / vs,
+                fontSize: 9 / vs,
                 color: Colors.green.shade200.withValues(alpha: 0.8),
                 fontFamily: 'monospace')),
         textDirection: TextDirection.ltr,
@@ -382,10 +479,10 @@ class CorridorPainter extends CustomPainter {
     // Zooming spreads the geometry apart while labels stay constant-size,
     // so more labels appear naturally as you zoom in.
     final placed = <Rect>[];
-    final dotR = 3.0 / vs;
-    final ringR = 6.2 / vs;
-    final d1 = 15.0 / vs;
-    final d2 = 31.0 / vs;
+    final dotR = 3.6 / vs;
+    final ringR = 8.0 / vs;
+    final d1 = 18.0 / vs;
+    final d2 = 36.0 / vs;
 
     for (var i = 0; i < n; i++) {
       final s = corridor.stations[i];
@@ -406,10 +503,12 @@ class CorridorPainter extends CustomPainter {
             text: stationLabel(s),
             style: TextStyle(
                 fontSize: labelFontSize / vs,
-                color: Colors.white.withValues(alpha: 0.92))),
+                fontWeight: FontWeight.w600,
+                height: 1.15,
+                color: Colors.white.withValues(alpha: 0.98))),
         textDirection: TextDirection.ltr,
         maxLines: 1,
-      )..layout(maxWidth: 140 / vs);
+      )..layout(maxWidth: 190 / vs);
 
       final dx = (p.dx - tp.width / 2)
           .clamp(2.0, math.max(2.0, proj.size.width - tp.width - 2))
@@ -456,6 +555,25 @@ class CorridorPainter extends CustomPainter {
           ..color = Colors.white.withValues(alpha: 0.35)
           ..strokeWidth = 0.8 / vs,
       );
+      // Map-label halo (OSM/Mapbox practice): a dark stroke pass under the
+      // white fill keeps the name readable over the neon band and any
+      // geometry beneath it.
+      final halo = TextPainter(
+        text: TextSpan(
+            text: stationLabel(s),
+            style: TextStyle(
+                fontSize: labelFontSize / vs,
+                fontWeight: FontWeight.w600,
+                height: 1.15,
+                foreground: Paint()
+                  ..color = Colors.black.withValues(alpha: 0.85)
+                  ..strokeWidth = 2.6 / vs
+                  ..style = PaintingStyle.stroke
+                  ..strokeJoin = StrokeJoin.round)),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout(maxWidth: 190 / vs);
+      halo.paint(canvas, Offset(dx, chosenTop));
       tp.paint(canvas, Offset(dx, chosenTop));
     }
   }
@@ -597,18 +715,63 @@ class CorridorPainter extends CustomPainter {
         _drawStaleRing(canvas, snapped, 12.5 / vs, vs, op);
       }
 
+      // Heading arrow (user request: show the train's direction of motion):
+      // a small marker ahead of the dot along the track, following the
+      // snap engine's smoothed direction. Eastbound = PK increasing.
+      final dir = t.direction;
+      if (dir == 'eastbound' || dir == 'westbound') {
+        final pt = proj.posTangentOfPk(c, t.pkM);
+        if (pt != null) {
+          final (arrowAt, tangent) = pt;
+          var u = dir == 'westbound' ? -tangent : tangent;
+          final per = Offset(-u.dy, u.dx);
+          final d = 13.5 / vs;
+          final s = 5.0 / vs;
+          final tip = arrowAt + u * d;
+          final b1 = tip - u * s + per * s * 0.85;
+          final b2 = tip - u * s - per * s * 0.85;
+          final arrow = Path()
+            ..moveTo(b1.dx, b1.dy)
+            ..lineTo(tip.dx, tip.dy)
+            ..lineTo(b2.dx, b2.dy)
+            ..close();
+          canvas.drawPath(arrow,
+              Paint()..color = dotColor.withValues(alpha: op));
+          canvas.drawPath(
+            arrow,
+            Paint()
+              ..color = Colors.white.withValues(alpha: 0.9 * op)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.1 / vs
+              ..strokeJoin = StrokeJoin.round,
+          );
+        }
+      }
+
       if (t.label.isNotEmpty) {
+        final style = TextStyle(
+            fontSize: 13 / vs,
+            color: dotColor.withValues(alpha: math.max(0.35, op)),
+            fontFamily: 'monospace',
+            fontWeight: FontWeight.bold);
         final tp = TextPainter(
-          text: TextSpan(
-              text: t.label,
-              style: TextStyle(
-                  fontSize: 12 / vs,
-                  color: dotColor.withValues(alpha: math.max(0.35, op)),
-                  fontFamily: 'monospace',
-                  fontWeight: FontWeight.bold)),
+          text: TextSpan(text: t.label, style: style),
           textDirection: TextDirection.ltr,
         )..layout();
-        tp.paint(canvas, snapped.translate(-tp.width / 2, -tp.height - 18 / vs));
+        final halo = TextPainter(
+          text: TextSpan(
+              text: t.label,
+              style: style.copyWith(
+                  foreground: Paint()
+                    ..color = Colors.black.withValues(alpha: 0.8)
+                    ..strokeWidth = 2.2 / vs
+                    ..style = PaintingStyle.stroke
+                    ..strokeJoin = StrokeJoin.round)),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final lp = snapped.translate(-tp.width / 2, -tp.height - 18 / vs);
+        halo.paint(canvas, lp);
+        tp.paint(canvas, lp);
       }
     }
   }
@@ -678,7 +841,8 @@ class CorridorPainter extends CustomPainter {
           old.trains[i].color != trains[i].color ||
           old.trains[i].opacity != trains[i].opacity ||
           old.trains[i].fresh != trains[i].fresh ||
-          old.trains[i].stale != trains[i].stale) {
+          old.trains[i].stale != trains[i].stale ||
+          old.trains[i].direction != trains[i].direction) {
         return true;
       }
     }
