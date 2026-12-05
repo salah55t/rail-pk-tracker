@@ -20,7 +20,8 @@ class FirebaseConfig {
   bool get configured =>
       apiKey.isNotEmpty &&
       !apiKey.startsWith('PLACEHOLDER') &&
-      databaseUrl.contains('firebaseio.com') &&
+      (databaseUrl.contains('firebaseio.com') ||
+          databaseUrl.contains('firebasedatabase.app')) &&
       !databaseUrl.contains('PLACEHOLDER');
 
   static Future<FirebaseConfig> load() async {

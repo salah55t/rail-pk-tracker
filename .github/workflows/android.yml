@@ -47,6 +47,26 @@ jobs:
           echo "keyPassword=$KEY_PASSWORD" >> android/key.properties
           echo "$KEYSTORE_BASE64" | base64 --decode > android/rail-pk-release.keystore
 
+      - name: Restore Firebase sync config (enables pairing/watch when secrets are set)
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+        run: |
+          if [ -n "$FIREBASE_API_KEY" ] && [ -n "$FIREBASE_DATABASE_URL" ]; then
+            cat > assets/firebase_config.json <<EOF
+          {
+            "_comment": "Injected at build time from GitHub Secrets - never commit real keys.",
+            "apiKey": "$FIREBASE_API_KEY",
+            "projectId": "$FIREBASE_PROJECT_ID",
+            "databaseUrl": "$FIREBASE_DATABASE_URL"
+          }
+          EOF
+            echo "firebase_config.json written from secrets (sync enabled)"
+          else
+            echo "FIREBASE_* secrets not set - keeping placeholder config (LOCAL-ONLY mode)"
+          fi
+
       - name: Build release APK
         run: flutter build apk --release
 
