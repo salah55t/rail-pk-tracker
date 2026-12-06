@@ -20,7 +20,10 @@ import 'package:geolocator/geolocator.dart';
 
 import '../models/corridor.dart';
 import '../providers/providers.dart';
+import '../services/arrival_alarm_service.dart';
 import '../services/settings_service.dart';
+import 'alarm_alert_page.dart';
+import 'alarm_screen.dart';
 import 'corridor_painter.dart';
 import 'pairing_screen.dart';
 import 'settings_screen.dart';
@@ -52,6 +55,7 @@ typedef _GpsVisual = ({
 class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   bool _tracking = false;
   bool _starting = false;
+  bool _alertOpen = false;
   Timer? _uiTicker;
 
   /// 2 Hz staleness ticker: keeps the GPS dot fade, the signal chip and the
@@ -244,9 +248,22 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     final corridorAsync = ref.watch(corridorProvider);
     final snapAsync = ref.watch(snapStateProvider);
     final settings = ref.watch(appSettingsProvider);
+    final alarmSvc = ref.watch(arrivalAlarmProvider);
 
     final snap = snapAsync.asData?.value;
     final gps = _gpsVisualState(snap);
+
+    // Arrival alarm fired: open the full-screen alert exactly once per
+    // event (the page itself stops the ringer on close).
+    ref.listen(arrivalAlarmProvider, (prev, next) {
+      if (next.pendingEvent != null && !_alertOpen) {
+        _alertOpen = true;
+        Navigator.of(context)
+            .push(MaterialPageRoute(
+                fullscreenDialog: true, builder: (_) => const AlarmAlertPage()))
+            .whenComplete(() => _alertOpen = false);
+      }
+    });
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -265,6 +282,15 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
                     : Colors.white70),
             tooltip: _stripView ? l.viewNorthUp : l.viewStrip,
             onPressed: () => setState(() => _stripView = !_stripView),
+          ),
+          IconButton(
+            icon: Icon(Icons.alarm_on_rounded,
+                color: alarmSvc.isArmed
+                    ? CorridorPainter.neonGreen
+                    : Colors.white70),
+            tooltip: l.alarm,
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const AlarmScreen())),
           ),
           IconButton(
             icon: const Icon(Icons.settings, color: Colors.white70),
@@ -289,7 +315,7 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
                     style: const TextStyle(color: Colors.redAccent))),
             data: (corridor) => _buildCorridorView(corridor, snap, gps),
           )),
-          _buildHud(l, snap, gps, settings),
+          _buildHud(l, snap, gps, settings, alarmSvc),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -407,7 +433,7 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   }
 
   Widget _buildHud(AppLocalizations l, Map<String, dynamic>? snap,
-      _GpsVisual gps, AppSettings settings) {
+      _GpsVisual gps, AppSettings settings, ArrivalAlarmService alarmSvc) {
     final hasFix = gps.hasFix;
     final queueCount = snap != null ? (snap['queued'] as int? ?? 0) : 0;
     final status = snap != null ? (snap['status'] as String? ?? 'noFix') : 'noFix';
@@ -548,6 +574,23 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
                 color: offTrack ? Colors.blueGrey.shade100 : Colors.white70),
           ),
           const SizedBox(height: 2),
+          // Armed arrival alarm: green line with the target + live distance.
+          if (alarmSvc.isArmed && alarmSvc.config != null) ...[
+            const SizedBox(height: 2),
+            Row(children: [
+              const Icon(Icons.alarm_on,
+                  size: 14, color: CorridorPainter.neonGreen),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  _armedHudText(alarmSvc, l),
+                  style: const TextStyle(
+                      fontSize: 11, color: CorridorPainter.neonGreen),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ]),
+          ],
           Text(
             !synced && queueCount == 0
                 ? l.syncDisabled
@@ -568,5 +611,21 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     final fr = snap['next_station'] as String? ?? '';
     if (ar.isNotEmpty && fr.isNotEmpty) return '$fr / $ar';
     return fr.isEmpty ? '–' : fr;
+  }
+
+  /// One-line HUD summary of the armed alarm: target + live distance.
+  String _armedHudText(ArrivalAlarmService svc, AppLocalizations l) {
+    final cfg = svc.config!;
+    final lang = Localizations.localeOf(context).languageCode;
+    final label = (lang == 'ar' && cfg.stationNameAr.isNotEmpty)
+        ? cfg.stationNameAr
+        : (cfg.stationNameFr.isNotEmpty
+            ? cfg.stationNameFr
+            : cfg.stationNameAr);
+    final d = svc.distanceM;
+    if (d == null) return l.alarmArmedFor(label);
+    final km = d / 1000;
+    final kmStr = km < 0.1 ? km.toStringAsFixed(2) : km.toStringAsFixed(1);
+    return '${l.alarmArmedFor(label)} · ${l.alarmDistanceShort(kmStr)}';
   }
 }

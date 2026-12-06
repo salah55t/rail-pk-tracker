@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/corridor.dart';
+import '../services/arrival_alarm_service.dart';
 import '../services/settings_service.dart';
 import '../services/tracking_controller.dart';
 
@@ -26,4 +27,23 @@ final trackingControllerProvider =
 final snapStateProvider = StreamProvider<Map<String, dynamic>>((ref) {
   final controller = ref.watch(trackingControllerProvider);
   return controller.state();
+});
+
+/// Arrival alarm (v1.3.0): armed by the alarm screen; evaluates the snap
+/// state pushed by the tracking controller and fires the native ringer +
+/// optional SMS. The provider keeps it alive for the whole app session and
+/// wires its position hook into the tracking controller exactly once.
+final arrivalAlarmProvider =
+    ChangeNotifierProvider<ArrivalAlarmService>((ref) {
+  final svc = ArrivalAlarmService();
+  // Restore the persisted configuration (and an armed-not-yet-fired alarm).
+  // load() never throws and notifies when done; the provider itself disposes
+  // the ChangeNotifier, so only the controller hook is cleaned up here.
+  svc.load();
+  final controller = ref.watch(trackingControllerProvider);
+  controller.onStateUpdate = svc.evaluateState;
+  ref.onDispose(() {
+    controller.onStateUpdate = null;
+  });
+  return svc;
 });

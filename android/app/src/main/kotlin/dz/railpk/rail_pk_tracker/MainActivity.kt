@@ -13,6 +13,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var pendingNotifResult: MethodChannel.Result? = null
+    private var pendingSmsResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
@@ -119,6 +120,85 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // Arrival alarm (v1.3.0): ringer + SMS. Every method is guarded and
+        // always answers success(): a native failure must degrade one alarm
+        // capability, never crash the process.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "dz.railpk.rail_pk_tracker/alarm"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startRinger" -> {
+                    val ok = try {
+                        AlarmSupport.startRinger(
+                            this,
+                            call.argument<String>("title") ?: "",
+                            call.argument<String>("body") ?: ""
+                        )
+                    } catch (t: Throwable) {
+                        Diagnostics.append(this, "alarm", "startRinger failed: $t")
+                        false
+                    }
+                    result.success(ok)
+                }
+                "stopRinger" -> {
+                    val ok = try {
+                        AlarmSupport.stopRinger(this)
+                    } catch (t: Throwable) {
+                        Diagnostics.append(this, "alarm", "stopRinger failed: $t")
+                        false
+                    }
+                    result.success(ok)
+                }
+                "hasSmsPermission" -> {
+                    result.success(AlarmSupport.hasSmsPermission(this))
+                }
+                "requestSmsPermission" -> {
+                    if (AlarmSupport.hasSmsPermission(this)) {
+                        result.success(true)
+                    } else {
+                        pendingSmsResult = result
+                        val ok = AlarmSupport.requestSmsPermission(this) { granted ->
+                            pendingSmsResult?.success(granted)
+                            pendingSmsResult = null
+                        }
+                        if (ok) {
+                            // Already granted synchronously (race).
+                            pendingSmsResult = null
+                            result.success(true)
+                        }
+                    }
+                }
+                "sendSms" -> {
+                    val r = try {
+                        AlarmSupport.sendSms(
+                            this,
+                            call.argument<String>("phone") ?: "",
+                            call.argument<String>("message") ?: ""
+                        )
+                    } catch (t: Throwable) {
+                        Diagnostics.append(this, "sms", "sendSms channel failed: $t")
+                        mapOf("ok" to false, "error" to "channel_exception")
+                    }
+                    result.success(r)
+                }
+                "openSmsComposer" -> {
+                    val ok = try {
+                        AlarmSupport.openSmsComposer(
+                            this,
+                            call.argument<String>("phone") ?: "",
+                            call.argument<String>("message") ?: ""
+                        )
+                    } catch (t: Throwable) {
+                        Diagnostics.append(this, "sms", "openSmsComposer failed: $t")
+                        false
+                    }
+                    result.success(ok)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -132,6 +212,12 @@ class MainActivity : FlutterActivity() {
                     grantResults[0] == PackageManager.PERMISSION_GRANTED
             pendingNotifResult?.success(granted)
             pendingNotifResult = null
+        }
+        if (requestCode == 4212) {
+            val granted = grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingSmsResult?.success(granted)
+            pendingSmsResult = null
         }
     }
 }

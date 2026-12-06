@@ -143,5 +143,100 @@
         "type": "int"
       }
     }
+  },
+  "alarm": "Arrival alarm",
+  "alarmIntro": "Ring when the train approaches the chosen station, and optionally send an SMS to another phone.",
+  "alarmTargetStation": "Target station",
+  "alarmTriggerDistance": "Alert distance before the station",
+  "alarmSoundOn": "Alarm sound",
+  "alarmSmsOn": "Send an SMS on arrival",
+  "alarmSmsPhone": "Recipient phone number",
+  "alarmSmsMessage": "Message text",
+  "alarmSmsTokensHint": "{station}, {pk} and {time} are filled in automatically",
+  "alarmDefaultMessage": "Train arrived at {station} ({pk}) at {time}",
+  "alarmArm": "Arm the alarm",
+  "alarmDisarm": "Disarm the alarm",
+  "alarmArmedFor": "Alarm armed — watching {station}",
+  "@alarmArmedFor": {
+    "placeholders": {
+      "station": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmNeedStation": "Choose the target station first",
+  "alarmNeedPhone": "Enter the recipient phone number",
+  "alarmInvalidPhone": "Invalid phone number",
+  "alarmNeedTracking": "Start tracking so the alarm can watch the position",
+  "alarmAlreadyInRange": "You are already inside the alert zone — it will fire after leaving then approaching again",
+  "alarmWaitingFix": "Waiting for a GPS fix…",
+  "alarmDistanceNow": "{km} km from {station}",
+  "@alarmDistanceNow": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      },
+      "station": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmFiredTitle": "Arriving at {station}",
+  "@alarmFiredTitle": {
+    "placeholders": {
+      "station": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmStop": "Stop the alarm",
+  "alarmSmsQueued": "SMS handed to the phone for {phone}",
+  "@alarmSmsQueued": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmSmsSentOk": "SMS sent",
+  "alarmSmsFailed": "SMS failed: {error}",
+  "@alarmSmsFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmSmsOpenComposer": "Open the SMS app",
+  "alarmSmsNoPermission": "SMS permission missing — the message was opened in the SMS app, press send",
+  "alarmGrantSms": "Grant SMS permission",
+  "alarmSmsPermissionOk": "SMS permission granted — the message will be sent automatically",
+  "alarmLastEvent": "Last alarm",
+  "alarmFiredAt": "{station} at {time}",
+  "@alarmFiredAt": {
+    "placeholders": {
+      "station": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmThresholdShort": "{m} m",
+  "@alarmThresholdShort": {
+    "placeholders": {
+      "m": {
+        "type": "int"
+      }
+    }
+  },
+  "alarmDistanceShort": "{km} km",
+  "@alarmDistanceShort": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
   }
 }

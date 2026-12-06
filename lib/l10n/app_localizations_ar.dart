@@ -254,4 +254,119 @@ class AppLocalizationsAr extends AppLocalizations {
   String secondsShort(int n) {
     return '$n ث';
   }
+
+  @override
+  String get alarm => 'منبه الوصول';
+
+  @override
+  String get alarmIntro => 'يُشغّل المنبه عند الاقتراب من المحطة المختارة، ويمكنه إرسال رسالة SMS إلى هاتف آخر.';
+
+  @override
+  String get alarmTargetStation => 'المحطة المستهدفة';
+
+  @override
+  String get alarmTriggerDistance => 'مسافة التنبيه قبل المحطة';
+
+  @override
+  String get alarmSoundOn => 'صوت المنبه';
+
+  @override
+  String get alarmSmsOn => 'إرسال SMS عند الوصول';
+
+  @override
+  String get alarmSmsPhone => 'رقم هاتف المستلم';
+
+  @override
+  String get alarmSmsMessage => 'نص الرسالة';
+
+  @override
+  String get alarmSmsTokensHint => 'تُستبدل الرموز {station} و{pk} و{time} تلقائياً';
+
+  @override
+  String get alarmDefaultMessage => 'وصل القطار إلى {station} ({pk}) على الساعة {time}';
+
+  @override
+  String get alarmArm => 'تفعيل المنبه';
+
+  @override
+  String get alarmDisarm => 'إلغاء المنبه';
+
+  @override
+  String alarmArmedFor(String station) {
+    return 'المنبه مفعّل — يراقب $station';
+  }
+
+  @override
+  String get alarmNeedStation => 'اختر المحطة المستهدفة أولاً';
+
+  @override
+  String get alarmNeedPhone => 'أدخل رقم هاتف المستلم';
+
+  @override
+  String get alarmInvalidPhone => 'رقم الهاتف غير صالح';
+
+  @override
+  String get alarmNeedTracking => 'شغّل التتبع حتى يتمكن المنبه من مراقبة الموقع';
+
+  @override
+  String get alarmAlreadyInRange => 'أنت الآن داخل نطاق التنبيه — سيعمل بعد مغادرة النطاق ثم الاقتراب مجدداً';
+
+  @override
+  String get alarmWaitingFix => 'في انتظار إشارة GPS…';
+
+  @override
+  String alarmDistanceNow(String km, String station) {
+    return '$km كم من $station';
+  }
+
+  @override
+  String alarmFiredTitle(String station) {
+    return 'الوصول إلى $station';
+  }
+
+  @override
+  String get alarmStop => 'إيقاف المنبه';
+
+  @override
+  String alarmSmsQueued(String phone) {
+    return 'تم تسليم الرسالة إلى الهاتف لإرسالها إلى $phone';
+  }
+
+  @override
+  String get alarmSmsSentOk => 'أُرسلت الرسالة بنجاح';
+
+  @override
+  String alarmSmsFailed(String error) {
+    return 'فشل إرسال الرسالة: $error';
+  }
+
+  @override
+  String get alarmSmsOpenComposer => 'فتح تطبيق الرسائل';
+
+  @override
+  String get alarmSmsNoPermission => 'إذن الرسائل غير ممنوح — فُتحت الرسالة في تطبيق الرسائل، اضغط إرسال';
+
+  @override
+  String get alarmGrantSms => 'منح إذن الرسائل';
+
+  @override
+  String get alarmSmsPermissionOk => 'تم منح إذن الرسائل — ستُرسل الرسالة تلقائياً';
+
+  @override
+  String get alarmLastEvent => 'آخر تنبيه';
+
+  @override
+  String alarmFiredAt(String station, String time) {
+    return '$station على الساعة $time';
+  }
+
+  @override
+  String alarmThresholdShort(int m) {
+    return '$m م';
+  }
+
+  @override
+  String alarmDistanceShort(String km) {
+    return '$km كم';
+  }
 }

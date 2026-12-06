@@ -19,6 +19,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Arrival alarm (v1.3.0): vibration + SMS + full-screen alarm alert.
+         SEND_SMS is a runtime permission granted by the user in-app; when it
+         is missing the alarm falls back to opening the SMS app prefilled. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
     <application
         android:label="Rail PK Tracker"
         android:name="${applicationName}"

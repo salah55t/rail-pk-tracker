@@ -543,6 +543,204 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{n} s'**
   String secondsShort(int n);
+  /// No description provided for @alarm.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrival alarm'**
+  String get alarm;
+
+  /// No description provided for @alarmIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Ring when the train approaches the chosen station, and optionally send an SMS to another phone.'**
+  String get alarmIntro;
+
+  /// No description provided for @alarmTargetStation.
+  ///
+  /// In en, this message translates to:
+  /// **'Target station'**
+  String get alarmTargetStation;
+
+  /// No description provided for @alarmTriggerDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Alert distance before the station'**
+  String get alarmTriggerDistance;
+
+  /// No description provided for @alarmSoundOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm sound'**
+  String get alarmSoundOn;
+
+  /// No description provided for @alarmSmsOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Send an SMS on arrival'**
+  String get alarmSmsOn;
+
+  /// No description provided for @alarmSmsPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Recipient phone number'**
+  String get alarmSmsPhone;
+
+  /// No description provided for @alarmSmsMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Message text'**
+  String get alarmSmsMessage;
+
+  /// No description provided for @alarmSmsTokensHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{station}, {pk} and {time} are filled in automatically'**
+  String get alarmSmsTokensHint;
+
+  /// No description provided for @alarmDefaultMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Train arrived at {station} ({pk}) at {time}'**
+  String get alarmDefaultMessage;
+
+  /// No description provided for @alarmArm.
+  ///
+  /// In en, this message translates to:
+  /// **'Arm the alarm'**
+  String get alarmArm;
+
+  /// No description provided for @alarmDisarm.
+  ///
+  /// In en, this message translates to:
+  /// **'Disarm the alarm'**
+  String get alarmDisarm;
+
+  /// No description provided for @alarmArmedFor.
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm armed — watching {station}'**
+  String alarmArmedFor(String station);
+
+  /// No description provided for @alarmNeedStation.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the target station first'**
+  String get alarmNeedStation;
+
+  /// No description provided for @alarmNeedPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the recipient phone number'**
+  String get alarmNeedPhone;
+
+  /// No description provided for @alarmInvalidPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid phone number'**
+  String get alarmInvalidPhone;
+
+  /// No description provided for @alarmNeedTracking.
+  ///
+  /// In en, this message translates to:
+  /// **'Start tracking so the alarm can watch the position'**
+  String get alarmNeedTracking;
+
+  /// No description provided for @alarmAlreadyInRange.
+  ///
+  /// In en, this message translates to:
+  /// **'You are already inside the alert zone — it will fire after leaving then approaching again'**
+  String get alarmAlreadyInRange;
+
+  /// No description provided for @alarmWaitingFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for a GPS fix…'**
+  String get alarmWaitingFix;
+
+  /// No description provided for @alarmDistanceNow.
+  ///
+  /// In en, this message translates to:
+  /// **'{km} km from {station}'**
+  String alarmDistanceNow(String km, String station);
+
+  /// No description provided for @alarmFiredTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Arriving at {station}'**
+  String alarmFiredTitle(String station);
+
+  /// No description provided for @alarmStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the alarm'**
+  String get alarmStop;
+
+  /// No description provided for @alarmSmsQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'SMS handed to the phone for {phone}'**
+  String alarmSmsQueued(String phone);
+
+  /// No description provided for @alarmSmsSentOk.
+  ///
+  /// In en, this message translates to:
+  /// **'SMS sent'**
+  String get alarmSmsSentOk;
+
+  /// No description provided for @alarmSmsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'SMS failed: {error}'**
+  String alarmSmsFailed(String error);
+
+  /// No description provided for @alarmSmsOpenComposer.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the SMS app'**
+  String get alarmSmsOpenComposer;
+
+  /// No description provided for @alarmSmsNoPermission.
+  ///
+  /// In en, this message translates to:
+  /// **'SMS permission missing — the message was opened in the SMS app, press send'**
+  String get alarmSmsNoPermission;
+
+  /// No description provided for @alarmGrantSms.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant SMS permission'**
+  String get alarmGrantSms;
+
+  /// No description provided for @alarmSmsPermissionOk.
+  ///
+  /// In en, this message translates to:
+  /// **'SMS permission granted — the message will be sent automatically'**
+  String get alarmSmsPermissionOk;
+
+  /// No description provided for @alarmLastEvent.
+  ///
+  /// In en, this message translates to:
+  /// **'Last alarm'**
+  String get alarmLastEvent;
+
+  /// No description provided for @alarmFiredAt.
+  ///
+  /// In en, this message translates to:
+  /// **'{station} at {time}'**
+  String alarmFiredAt(String station, String time);
+
+  /// No description provided for @alarmThresholdShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{m} m'**
+  String alarmThresholdShort(int m);
+
+  /// No description provided for @alarmDistanceShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{km} km'**
+  String alarmDistanceShort(String km);
+
 }
 
 class _AppLocalizationsDelegate

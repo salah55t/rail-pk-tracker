@@ -254,4 +254,119 @@ class AppLocalizationsEn extends AppLocalizations {
   String secondsShort(int n) {
     return '$n s';
   }
+
+  @override
+  String get alarm => 'Arrival alarm';
+
+  @override
+  String get alarmIntro => 'Ring when the train approaches the chosen station, and optionally send an SMS to another phone.';
+
+  @override
+  String get alarmTargetStation => 'Target station';
+
+  @override
+  String get alarmTriggerDistance => 'Alert distance before the station';
+
+  @override
+  String get alarmSoundOn => 'Alarm sound';
+
+  @override
+  String get alarmSmsOn => 'Send an SMS on arrival';
+
+  @override
+  String get alarmSmsPhone => 'Recipient phone number';
+
+  @override
+  String get alarmSmsMessage => 'Message text';
+
+  @override
+  String get alarmSmsTokensHint => '{station}, {pk} and {time} are filled in automatically';
+
+  @override
+  String get alarmDefaultMessage => 'Train arrived at {station} ({pk}) at {time}';
+
+  @override
+  String get alarmArm => 'Arm the alarm';
+
+  @override
+  String get alarmDisarm => 'Disarm the alarm';
+
+  @override
+  String alarmArmedFor(String station) {
+    return 'Alarm armed — watching $station';
+  }
+
+  @override
+  String get alarmNeedStation => 'Choose the target station first';
+
+  @override
+  String get alarmNeedPhone => 'Enter the recipient phone number';
+
+  @override
+  String get alarmInvalidPhone => 'Invalid phone number';
+
+  @override
+  String get alarmNeedTracking => 'Start tracking so the alarm can watch the position';
+
+  @override
+  String get alarmAlreadyInRange => 'You are already inside the alert zone — it will fire after leaving then approaching again';
+
+  @override
+  String get alarmWaitingFix => 'Waiting for a GPS fix…';
+
+  @override
+  String alarmDistanceNow(String km, String station) {
+    return '$km km from $station';
+  }
+
+  @override
+  String alarmFiredTitle(String station) {
+    return 'Arriving at $station';
+  }
+
+  @override
+  String get alarmStop => 'Stop the alarm';
+
+  @override
+  String alarmSmsQueued(String phone) {
+    return 'SMS handed to the phone for $phone';
+  }
+
+  @override
+  String get alarmSmsSentOk => 'SMS sent';
+
+  @override
+  String alarmSmsFailed(String error) {
+    return 'SMS failed: $error';
+  }
+
+  @override
+  String get alarmSmsOpenComposer => 'Open the SMS app';
+
+  @override
+  String get alarmSmsNoPermission => 'SMS permission missing — the message was opened in the SMS app, press send';
+
+  @override
+  String get alarmGrantSms => 'Grant SMS permission';
+
+  @override
+  String get alarmSmsPermissionOk => 'SMS permission granted — the message will be sent automatically';
+
+  @override
+  String get alarmLastEvent => 'Last alarm';
+
+  @override
+  String alarmFiredAt(String station, String time) {
+    return '$station at $time';
+  }
+
+  @override
+  String alarmThresholdShort(int m) {
+    return '$m m';
+  }
+
+  @override
+  String alarmDistanceShort(String km) {
+    return '$km km';
+  }
 }

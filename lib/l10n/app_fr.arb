@@ -136,5 +136,100 @@
   "gpsAcquiring": "Acquisition GPS…",
   "gpsLost": "GPS perdu — dernière position connue",
   "lastUpdate": "Dernière mise à jour",
-  "secondsShort": "{n} s"
+  "secondsShort": "{n} s",
+  "alarm": "Alarme d'arrivée",
+  "alarmIntro": "Sonner à l'approche de la gare choisie et envoyer optionnellement un SMS vers un autre téléphone.",
+  "alarmTargetStation": "Gare cible",
+  "alarmTriggerDistance": "Distance d'alerte avant la gare",
+  "alarmSoundOn": "Sonnerie d'alarme",
+  "alarmSmsOn": "Envoyer un SMS à l'arrivée",
+  "alarmSmsPhone": "Numéro de téléphone du destinataire",
+  "alarmSmsMessage": "Texte du message",
+  "alarmSmsTokensHint": "{station}, {pk} et {time} sont remplis automatiquement",
+  "alarmDefaultMessage": "Le train est arrivé à {station} ({pk}) à {time}",
+  "alarmArm": "Armer l'alarme",
+  "alarmDisarm": "Désarmer l'alarme",
+  "alarmArmedFor": "Alarme armée — surveillance de {station}",
+  "@alarmArmedFor": {
+    "placeholders": {
+      "station": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmNeedStation": "Choisissez d'abord la gare cible",
+  "alarmNeedPhone": "Entrez le numéro du destinataire",
+  "alarmInvalidPhone": "Numéro de téléphone invalide",
+  "alarmNeedTracking": "Démarrez le suivi pour que l'alarme surveille la position",
+  "alarmAlreadyInRange": "Vous êtes déjà dans la zone — l'alarme se déclenchera après la sortie puis un nouveau rapprochement",
+  "alarmWaitingFix": "En attente d'une position GPS…",
+  "alarmDistanceNow": "{km} km de {station}",
+  "@alarmDistanceNow": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      },
+      "station": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmFiredTitle": "Arrivée à {station}",
+  "@alarmFiredTitle": {
+    "placeholders": {
+      "station": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmStop": "Arrêter l'alarme",
+  "alarmSmsQueued": "SMS remis au téléphone pour {phone}",
+  "@alarmSmsQueued": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmSmsSentOk": "SMS envoyé",
+  "alarmSmsFailed": "Échec du SMS : {error}",
+  "@alarmSmsFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmSmsOpenComposer": "Ouvrir l'application SMS",
+  "alarmSmsNoPermission": "Autorisation SMS manquante — le message a été ouvert dans l'application SMS, appuyez sur envoyer",
+  "alarmGrantSms": "Accorder l'autorisation SMS",
+  "alarmSmsPermissionOk": "Autorisation SMS accordée — le message sera envoyé automatiquement",
+  "alarmLastEvent": "Dernière alarme",
+  "alarmFiredAt": "{station} à {time}",
+  "@alarmFiredAt": {
+    "placeholders": {
+      "station": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmThresholdShort": "{m} m",
+  "@alarmThresholdShort": {
+    "placeholders": {
+      "m": {
+        "type": "int"
+      }
+    }
+  },
+  "alarmDistanceShort": "{km} km",
+  "@alarmDistanceShort": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  }
 }

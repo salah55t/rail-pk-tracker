@@ -72,6 +72,12 @@ class TrackingController {
   bool _running = false;
   bool _fgsStarted = false;
 
+  /// Optional state hook (the arrival-alarm service subscribes through the
+  /// provider so the alarm evaluates every pushed state). The hook is
+  /// invoked OUTSIDE the controller's try block below at the caller's own
+  /// guard — never allowed to break tracking.
+  void Function(Map<String, dynamic> state)? onStateUpdate;
+
   double _lastSpeedKmh = 0;
   (List<double>, int)? _prevRaw;
 
@@ -365,7 +371,18 @@ class TrackingController {
 
   void _pushState(SnapResult r) {
     try {
-      _stateCtrl?.add(_stateToMap(r));
+      final m = _stateToMap(r);
+      _stateCtrl?.add(m);
+      // Arrival-alarm hook (guarded: one bad evaluation must never affect
+      // tracking itself).
+      final hook = onStateUpdate;
+      if (hook != null) {
+        try {
+          hook(m);
+        } catch (e) {
+          debugPrint('CONTROLLER: state hook failed: $e');
+        }
+      }
     } catch (e) {
       debugPrint('CONTROLLER: pushState failed: $e');
     }

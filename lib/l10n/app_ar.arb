@@ -136,5 +136,100 @@
   "gpsAcquiring": "جارٍ اكتساب إشارة GPS…",
   "gpsLost": "انقطع GPS — آخر موقع معروف",
   "lastUpdate": "آخر تحديث",
-  "secondsShort": "{n} ث"
+  "secondsShort": "{n} ث",
+  "alarm": "منبه الوصول",
+  "alarmIntro": "يُشغّل المنبه عند الاقتراب من المحطة المختارة، ويمكنه إرسال رسالة SMS إلى هاتف آخر.",
+  "alarmTargetStation": "المحطة المستهدفة",
+  "alarmTriggerDistance": "مسافة التنبيه قبل المحطة",
+  "alarmSoundOn": "صوت المنبه",
+  "alarmSmsOn": "إرسال SMS عند الوصول",
+  "alarmSmsPhone": "رقم هاتف المستلم",
+  "alarmSmsMessage": "نص الرسالة",
+  "alarmSmsTokensHint": "تُستبدل الرموز {station} و{pk} و{time} تلقائياً",
+  "alarmDefaultMessage": "وصل القطار إلى {station} ({pk}) على الساعة {time}",
+  "alarmArm": "تفعيل المنبه",
+  "alarmDisarm": "إلغاء المنبه",
+  "alarmArmedFor": "المنبه مفعّل — يراقب {station}",
+  "@alarmArmedFor": {
+    "placeholders": {
+      "station": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmNeedStation": "اختر المحطة المستهدفة أولاً",
+  "alarmNeedPhone": "أدخل رقم هاتف المستلم",
+  "alarmInvalidPhone": "رقم الهاتف غير صالح",
+  "alarmNeedTracking": "شغّل التتبع حتى يتمكن المنبه من مراقبة الموقع",
+  "alarmAlreadyInRange": "أنت الآن داخل نطاق التنبيه — سيعمل بعد مغادرة النطاق ثم الاقتراب مجدداً",
+  "alarmWaitingFix": "في انتظار إشارة GPS…",
+  "alarmDistanceNow": "{km} كم من {station}",
+  "@alarmDistanceNow": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      },
+      "station": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmFiredTitle": "الوصول إلى {station}",
+  "@alarmFiredTitle": {
+    "placeholders": {
+      "station": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmStop": "إيقاف المنبه",
+  "alarmSmsQueued": "تم تسليم الرسالة إلى الهاتف لإرسالها إلى {phone}",
+  "@alarmSmsQueued": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmSmsSentOk": "أُرسلت الرسالة بنجاح",
+  "alarmSmsFailed": "فشل إرسال الرسالة: {error}",
+  "@alarmSmsFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmSmsOpenComposer": "فتح تطبيق الرسائل",
+  "alarmSmsNoPermission": "إذن الرسائل غير ممنوح — فُتحت الرسالة في تطبيق الرسائل، اضغط إرسال",
+  "alarmGrantSms": "منح إذن الرسائل",
+  "alarmSmsPermissionOk": "تم منح إذن الرسائل — ستُرسل الرسالة تلقائياً",
+  "alarmLastEvent": "آخر تنبيه",
+  "alarmFiredAt": "{station} على الساعة {time}",
+  "@alarmFiredAt": {
+    "placeholders": {
+      "station": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmThresholdShort": "{m} م",
+  "@alarmThresholdShort": {
+    "placeholders": {
+      "m": {
+        "type": "int"
+      }
+    }
+  },
+  "alarmDistanceShort": "{km} كم",
+  "@alarmDistanceShort": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  }
 }
