@@ -280,10 +280,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get alarmSmsMessage => 'Message text';
 
   @override
-  String get alarmSmsTokensHint => '{station}, {pk} and {time} are filled in automatically';
+  String alarmSmsTokensHint(String station, String pk, String time) {
+    return '$station, $pk and $time are filled in automatically';
+  }
 
   @override
-  String get alarmDefaultMessage => 'Train arrived at {station} ({pk}) at {time}';
+  String alarmDefaultMessage(String station, String pk, String time) {
+    return 'Train arrived at $station ($pk) at $time';
+  }
 
   @override
   String get alarmArm => 'Arm the alarm';

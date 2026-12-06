@@ -280,10 +280,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get alarmSmsMessage => 'نص الرسالة';
 
   @override
-  String get alarmSmsTokensHint => 'تُستبدل الرموز {station} و{pk} و{time} تلقائياً';
+  String alarmSmsTokensHint(String station, String pk, String time) {
+    return 'تُستبدل الرموز $station و$pk و$time تلقائياً';
+  }
 
   @override
-  String get alarmDefaultMessage => 'وصل القطار إلى {station} ({pk}) على الساعة {time}';
+  String alarmDefaultMessage(String station, String pk, String time) {
+    return 'وصل القطار إلى $station ($pk) على الساعة $time';
+  }
 
   @override
   String get alarmArm => 'تفعيل المنبه';

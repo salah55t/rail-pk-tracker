@@ -152,8 +152,8 @@
   "alarmSmsOn": "Send an SMS on arrival",
   "alarmSmsPhone": "Recipient phone number",
   "alarmSmsMessage": "Message text",
-  "alarmSmsTokensHint": "'{station}', '{pk}' and '{time}' are filled in automatically",
-  "alarmDefaultMessage": "Train arrived at '{station}' ('{pk}') at '{time}'",
+  "alarmSmsTokensHint": "{station}, {pk} and {time} are filled in automatically",
+  "alarmDefaultMessage": "Train arrived at {station} ({pk}) at {time}",
   "alarmArm": "Arm the alarm",
   "alarmDisarm": "Disarm the alarm",
   "alarmArmedFor": "Alarm armed — watching {station}",
@@ -235,6 +235,32 @@
   "@alarmDistanceShort": {
     "placeholders": {
       "km": {
+        "type": "String"
+      }
+    }
+  },
+  "@alarmSmsTokensHint": {
+    "placeholders": {
+      "station": {
+        "type": "String"
+      },
+      "pk": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@alarmDefaultMessage": {
+    "placeholders": {
+      "station": {
+        "type": "String"
+      },
+      "pk": {
+        "type": "String"
+      },
+      "time": {
         "type": "String"
       }
     }

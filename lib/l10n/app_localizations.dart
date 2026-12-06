@@ -595,13 +595,13 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'{station}, {pk} and {time} are filled in automatically'**
-  String get alarmSmsTokensHint;
+  String alarmSmsTokensHint(String station, String pk, String time);
 
   /// No description provided for @alarmDefaultMessage.
   ///
   /// In en, this message translates to:
   /// **'Train arrived at {station} ({pk}) at {time}'**
-  String get alarmDefaultMessage;
+  String alarmDefaultMessage(String station, String pk, String time);
 
   /// No description provided for @alarmArm.
   ///

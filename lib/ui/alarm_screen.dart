@@ -48,8 +48,9 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
     _sms = svc.smsEnabled;
     _threshold = svc.thresholdM;
     if (svc.phone.isNotEmpty) _phoneCtl.text = svc.phone;
-    _msgCtl.text =
-        svc.messageTemplate.isNotEmpty ? svc.messageTemplate : l.alarmDefaultMessage;
+    _msgCtl.text = svc.messageTemplate.isNotEmpty
+        ? svc.messageTemplate
+        : l.alarmDefaultMessage('{station}', '{pk}', '{time}');
     final cfg = svc.config;
     if (cfg != null) {
       // Preselect the previously armed station.
@@ -96,7 +97,7 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
     }
     final s = _station!;
     final msg = _msgCtl.text.trim().isEmpty
-        ? l.alarmDefaultMessage
+        ? l.alarmDefaultMessage('{station}', '{pk}', '{time}')
         : _msgCtl.text.trim();
     final err = await svc.arm(ArrivalAlarmConfig(
       stationOsmId: s.osmId,
@@ -272,7 +273,7 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text(l.alarmSmsTokensHint,
+                Text(l.alarmSmsTokensHint('{station}', '{pk}', '{time}'),
                     style: TextStyle(
                         color: Colors.grey.shade600, fontSize: 12)),
               ],
