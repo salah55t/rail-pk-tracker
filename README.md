@@ -81,9 +81,9 @@ in `tools/.cache/` (git-ignored).
 ```
 lib/services/snapper.dart        # PK/map-matching engine (pure Dart, unit-tested)
 lib/models/corridor.dart         # OSM corridor + stations, windowed projection
-lib/services/tracking_service.dart  # foreground pipeline (1 Hz -> snap -> notify -> broadcast)
+lib/services/tracking_controller.dart  # tracking pipeline (1 Hz -> snap -> broadcast)
 lib/services/sync/               # RTDB REST client + pairing + outbox flush
-lib/ui/                          # map, HUD, settings, pairing, watch screens
+lib/ui/                          # corridor view (CustomPainter), settings, pairing, watch screens
 assets/                          # OSM corridor + stations + firebase config
 tools/build_corridor.py          # Overpass pipeline (real data only)
 docs/                            # validation report, assumptions, RTDB rules

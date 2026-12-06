@@ -40,11 +40,16 @@ class OutboxQueue {
   }
 
   List<int> _sortedKeys() {
-    final prefixLen = _deviceId().length + 1;
-    final seqs = _box.keys
-        .map((k) => int.tryParse(k.toString().substring(prefixLen)) ?? 0)
-        .toList()
-      ..sort();
+    final prefix = '${_deviceId()}:';
+    final seqs = <int>[];
+    for (final k in _box.keys) {
+      final s = k.toString();
+      // Only keys of THIS device; never throws on malformed/foreign keys.
+      if (!s.startsWith(prefix)) continue;
+      final seq = int.tryParse(s.substring(prefix.length));
+      if (seq != null) seqs.add(seq);
+    }
+    seqs.sort();
     return seqs;
   }
 

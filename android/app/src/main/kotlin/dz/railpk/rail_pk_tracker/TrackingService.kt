@@ -118,7 +118,7 @@ class TrackingService : Service() {
             releaseWakeLock()
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKELOCK_TAG)
             wakeLock?.setReferenceCounted(false)
-            wakeLock?.acquire(6 * 60 * 60 * 1000L) // max 6 h, then the OS may sleep again
+            wakeLock?.acquire(12 * 60 * 60 * 1000L) // max 12 h (README targets 8 h tracking)
         } catch (_: Throwable) {
         }
     }

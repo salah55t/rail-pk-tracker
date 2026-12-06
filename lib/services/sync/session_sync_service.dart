@@ -102,11 +102,11 @@ class SessionSyncService {
     if (!ok) throw PairingException('auth_failed');
     final oldCode = settings.settings.pairingCode;
     final oldSid = settings.settings.ownSessionId;
-    sessionId = 's-$deviceId-${DateTime.now().millisecondsSinceEpoch}';
+    final newSessionId = 's-$deviceId-${DateTime.now().millisecondsSinceEpoch}';
     final code = _generateCode();
     final now = DateTime.now().millisecondsSinceEpoch;
     final okPut = await client.put('/pairings/$code.json', {
-      'sessionId': sessionId,
+      'sessionId': newSessionId,
       'deviceId': deviceId,
       'deviceName': deviceName,
       'corridor': sessionPrefix,
@@ -115,6 +115,7 @@ class SessionSyncService {
       'status': 'open',
     });
     if (!okPut) throw PairingException('rtdb_write_failed');
+    sessionId = newSessionId;
     await settings.update(settings.settings.copyWith(
       pairingCode: () => code,
       pairingExpiresAtMs: now + pairingTtlHours * 3600 * 1000,
@@ -138,13 +139,20 @@ class SessionSyncService {
     final ok = await client.signInAnonymously();
     if (!ok) throw PairingException('auth_failed');
     final doc = await client.get('/pairings/${code.toUpperCase()}.json');
-    if (doc == null) throw PairingException('code_not_found');
-    final expiresAt = (doc['expiresAt'] ?? 0) as int;
+    if (doc == null) {
+      _recordFailedJoin();
+      throw PairingException('code_not_found');
+    }
+    final expiresAt = (doc['expiresAt'] as num?)?.toInt() ?? 0;
     if (DateTime.now().millisecondsSinceEpoch > expiresAt) {
+      _recordFailedJoin();
       throw PairingException('code_expired');
     }
     final sid = doc['sessionId'] as String?;
-    if (sid == null || sid.isEmpty) throw PairingException('code_not_found');
+    if (sid == null || sid.isEmpty) {
+      _recordFailedJoin();
+      throw PairingException('code_not_found');
+    }
     await settings.update(settings.settings.copyWith(
       watchingSessionId: () => sid,
     ));
@@ -159,7 +167,10 @@ class SessionSyncService {
     if (_failedJoins.length >= maxFailedJoinsPerMinute) {
       throw PairingException('too_many_attempts');
     }
-    _failedJoins.add(now);
+  }
+
+  void _recordFailedJoin() {
+    _failedJoins.add(DateTime.now().millisecondsSinceEpoch);
   }
 
   String _generateCode() {
@@ -174,7 +185,8 @@ class SessionSyncService {
   Future<bool> broadcast(Map<String, dynamic> payload) async {
     final seq = (payload['seq'] ?? 0) as int;
     if (!client.configured || sessionId.isEmpty) {
-      await outbox?.enqueue(seq, payload);
+      // Nothing to send to yet (not configured / not paired): do NOT fill the
+      // outbox (2000-entry cap + a Hive write every cycle for nothing).
       _notify();
       return false;
     }

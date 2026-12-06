@@ -107,6 +107,10 @@ class TrackingController {
     try {
       final prefs = await SharedPreferences.getInstance();
       _deviceId = prefs.getString('device_id') ?? _newDeviceId(prefs);
+      // Restore the monotonic broadcast seq so a restart never reuses
+      // (device_id, seq) keys and overwrites older positions/outbox rows.
+      final savedSeq = prefs.getInt('last_seq') ?? 0;
+      if (savedSeq > _seq) _seq = savedSeq;
       final svc = SettingsService();
       await svc.load();
       _settingsSvc = svc;
@@ -326,6 +330,8 @@ class TrackingController {
     } catch (_) {}
     snapper = null;
     _last = null;
+    _prevRaw = null;
+    _lastSpeedKmh = 0;
     _running = false;
   }
 
@@ -342,8 +348,9 @@ class TrackingController {
 
   void _restartBroadcastTimer() {
     _broadcastTimer?.cancel();
-    _broadcastTimer =
-        Timer.periodic(Duration(seconds: _settings.broadcastIntervalSec), (_) {
+    final intervalSec =
+        _settings.broadcastIntervalSec < 5 ? 5 : _settings.broadcastIntervalSec;
+    _broadcastTimer = Timer.periodic(Duration(seconds: intervalSec), (_) {
       _guardedBroadcast();
     });
   }
@@ -402,6 +409,10 @@ class TrackingController {
   double _speedFor(SnapFix fix) {
     final gps = fix.speedMs * 3.6;
     final prev = _prevRaw;
+    // Always remember the latest fix: previously this was only updated in
+    // the derived-speed branch, which was unreachable because _prevRaw
+    // started as null and was never assigned anywhere else.
+    _prevRaw = ([fix.lat, fix.lon], fix.timestampMs);
     if (gps > 0.5 || prev == null || fix.timestampMs <= prev.$2) {
       return gps;
     }
@@ -409,7 +420,6 @@ class TrackingController {
     final distM = haversineM(prev.$1[0], prev.$1[1], fix.lat, fix.lon);
     final derived = distM / dtS * 3.6;
     // light smoothing between cadence updates
-    _prevRaw = ([fix.lat, fix.lon], fix.timestampMs);
     return _lastSpeedKmh * 0.4 + derived * 0.6;
   }
 

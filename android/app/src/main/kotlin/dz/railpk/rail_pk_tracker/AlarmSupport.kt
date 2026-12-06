@@ -45,7 +45,9 @@ import androidx.core.content.ContextCompat
 object AlarmSupport {
     private const val CHANNEL_ID = "railpk_alarm"
     private const val NOTIF_ID = 2001
-    private const val ACTION_SMS_SENT = "android.provider.Telephony.SMS_SENT"
+    // App-private action (the system's android.provider.Telephony.SMS_SENT is
+    // a protected broadcast and must not be reused for our own PendingIntents).
+    private const val ACTION_SMS_SENT = "dz.railpk.rail_pk_tracker.SMS_SENT"
 
     private var player: MediaPlayer? = null
     private var vibrator: Vibrator? = null
@@ -335,7 +337,9 @@ object AlarmSupport {
             parts.forEachIndexed { i, _ ->
                 sentPis.add(
                     PendingIntent.getBroadcast(
-                        activity, 3000 + i, Intent(ACTION_SMS_SENT), flags
+                        activity, 3000 + i,
+                        Intent(ACTION_SMS_SENT).setPackage(activity.packageName),
+                        flags
                     )
                 )
             }
@@ -368,14 +372,14 @@ object AlarmSupport {
                     }
                 }
             }
-            if (Build.VERSION.SDK_INT >= 33) {
-                ContextCompat.registerReceiver(
-                    activity, receiver, IntentFilter(ACTION_SMS_SENT),
-                    ContextCompat.RECEIVER_NOT_EXPORTED
-                )
-            } else {
-                activity.registerReceiver(receiver, IntentFilter(ACTION_SMS_SENT))
-            }
+            // Application context: the receiver outlives the Activity, so
+            // registering on the Activity leaked it (and stopped receiving
+            // after the Activity was recreated while the flag stayed true).
+            val appCtx = activity.applicationContext
+            ContextCompat.registerReceiver(
+                appCtx, receiver, IntentFilter(ACTION_SMS_SENT),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
             sentReceiverRegistered = true
         } catch (t: Throwable) {
             Diagnostics.append(activity, "sms", "receiver register failed: $t")

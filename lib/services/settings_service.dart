@@ -73,7 +73,7 @@ class SettingsService extends ChangeNotifier {
     final sec = p.getInt(_kIntervalSec) ??
         (legacyMin != null && legacyMin > 0 ? legacyMin * 60 : 20);
     _current = AppSettings(
-      broadcastIntervalSec: sec,
+      broadcastIntervalSec: sec < 5 ? 20 : sec,
       pkOffsetM: p.getDouble(_kOffset) ?? 0,
       languageCode: p.getString(_kLang) ?? 'ar',
       pairingCode: p.getString(_kPairingCode),
@@ -87,6 +87,9 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> update(AppSettings next) async {
     _current = next;
+    // If update() is called before load() the change used to be silently
+    // dropped (never persisted). Make sure prefs are available.
+    _prefs ??= await SharedPreferences.getInstance();
     final p = _prefs;
     if (p != null) {
       await p.setInt(_kIntervalSec, next.broadcastIntervalSec);
