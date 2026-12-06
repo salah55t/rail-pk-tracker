@@ -22,7 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'alarm_logic.dart';
 
 /// What happened to the SMS part when the alarm fired.
-enum AlarmSmsStatus { notRequested, queued, failed, composer, noPermission }
+enum AlarmSmsStatus { notRequested, queued, failed, noPermission }
 
 class ArrivalAlarmEvent {
   final String stationLabel; // display name at fire time
