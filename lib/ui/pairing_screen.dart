@@ -3,6 +3,12 @@
 /// Pairing screen: generate an 8-char sender code (12 h TTL) or enter a code
 /// to watch the remote train. Requires Firebase config; otherwise shows the
 /// LOCAL-ONLY banner.
+///
+/// v1.3.1 fix: code generation goes through the SHARED SessionSyncService
+/// (trackingControllerProvider.createPairingCode) instead of duplicating the
+/// flow locally. Previously the duplicated flow never told the tracking
+/// controller which session to broadcast to, so the sender silently queued
+/// every position in the outbox and nothing ever reached Firebase.
 library;
 
 import 'dart:async';
@@ -28,7 +34,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   RtdbClient? _client;
   final _codeCtl = TextEditingController();
   bool _busy = false;
-  String? _message;
+  String? _message; // localized error text (or raw reason)
   Timer? _countdown;
   int _expiresAt = 0;
 
@@ -60,6 +66,27 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     super.dispose();
   }
 
+  String _errorText(AppLocalizations l, String reason) {
+    switch (reason) {
+      case 'sync_not_configured':
+        return l.errSyncNotConfigured;
+      case 'auth_failed':
+        return l.errAuthFailed;
+      case 'rtdb_write_failed':
+        return l.errRtdbWrite;
+      case 'code_not_found':
+        return l.errCodeNotFound;
+      case 'code_expired':
+        return l.errCodeExpired;
+      case 'too_many_attempts':
+        return l.errTooManyAttempts;
+      case 'network_error':
+        return l.errNetwork;
+      default:
+        return reason;
+    }
+  }
+
   Future<void> _generateCode() async {
     setState(() {
       _busy = true;
@@ -68,54 +95,31 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final deviceId = prefs.getString('device_id') ?? 'dev-unknown';
-      final code = _newCode();
-      final sessionId = 's-$deviceId-${DateTime.now().millisecondsSinceEpoch}';
-      final now = DateTime.now().millisecondsSinceEpoch;
-      final ok = await _client!.signInAnonymously() &&
-          await _client!.put('/pairings/$code.json', {
-            'sessionId': sessionId,
-            'deviceId': deviceId,
-            'corridor': 'RE_GHAIa_TADJENANET',
-            'createdAt': now,
-            'expiresAt': now + 12 * 3600 * 1000,
-            'status': 'open',
-          });
-      if (!ok) {
+      final l = AppLocalizations.of(context);
+      final err = await ref
+          .read(trackingControllerProvider)
+          .createPairingCode(deviceId);
+      if (!mounted) return;
+      if (err != null) {
         setState(() {
           _busy = false;
-          _message = 'auth_failed';
+          _message = l != null ? _errorText(l, err) : err;
         });
         return;
       }
-      await prefs.setString('pairing_code', code);
-      await prefs.setInt('pairing_expires_ms', now + 12 * 3600 * 1000);
-      await prefs.setString('current_session_id', sessionId);
-      final svc = ref.read(settingsServiceProvider);
-      await svc.update(svc.settings.copyWith(
-        pairingCode: () => code,
-        pairingExpiresAtMs: now + 12 * 3600 * 1000,
-      ));
-      await ref.read(trackingControllerProvider).notifySettingsChanged();
-      setState(() {
-        _busy = false;
-        _expiresAt = now + 12 * 3600 * 1000;
-      });
+      // Countdown + displayed code: reload the provider's settings service
+      // (the controller writes through its own instance on the same prefs).
+      await ref.read(settingsServiceProvider).load();
+      if (!mounted) return;
+      _expiresAt = prefs.getInt('pairing_expires_ms') ?? 0;
+      setState(() => _busy = false);
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _busy = false;
         _message = '$e';
       });
     }
-  }
-
-  String _newCode() {
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final now = DateTime.now().microsecondsSinceEpoch;
-    var seed = now ^ (now >> 13);
-    return List.generate(8, (i) {
-      seed = (seed * 6364136223846793005 + 1442695040888963407) & 0x7FFFFFFFFFFFFFFF;
-      return alphabet[(seed >> (i + 8)) % alphabet.length];
-    }).join();
   }
 
   Future<void> _join() async {
@@ -126,22 +130,25 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
       _message = null;
     });
     try {
+      final l = AppLocalizations.of(context);
       final sid = await _watcherSessionId(code);
-      if (sid == null) {
+      if (sid == null || sid.isEmpty) {
+        if (!mounted) return;
         setState(() {
           _busy = false;
-          _message = 'code_not_found';
+          _message = l != null ? l.errCodeNotFound : 'code_not_found';
         });
         return;
       }
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('watching_session_id', sid);
-      setState(() => _busy = false);
       if (!mounted) return;
+      setState(() => _busy = false);
       Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => WatchScreen(sessionId: sid)),
       );
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _busy = false;
         _message = '$e';
@@ -150,9 +157,11 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   }
 
   Future<String?> _watcherSessionId(String code) async {
-    final ok = await _client!.signInAnonymously();
-    if (!ok) return null;
-    final doc = await _client!.get('/pairings/$code.json');
+    final client = _client;
+    if (client == null) return null;
+    final ok = await client.signInAnonymously();
+    if (!ok) throw Exception('auth_failed');
+    final doc = await client.get('/pairings/$code.json');
     if (doc == null) return null;
     final expiresAt = (doc['expiresAt'] ?? 0) as int;
     if (DateTime.now().millisecondsSinceEpoch > expiresAt) return null;

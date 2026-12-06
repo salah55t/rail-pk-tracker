@@ -1,6 +1,17 @@
 /// Session sync service: pairing (8-char code, 12 h expiry, 5 failed joins
 /// per minute), broadcast of payloads to RTDB, offline outbox flushing.
 /// Everything degrades to LOCAL-ONLY when Firebase is not configured.
+///
+/// v1.3.1 fixes:
+///  - `broadcast()` no longer trusts a TCP "online probe" (raw 1.1.1.1:53 is
+///    blocked on several Algerian mobile networks -> everything silently
+///    queued). It now ALWAYS attempts the PUT and enqueues on failure.
+///  - Each update also refreshes `/sessions/<sid>/latest.json` so a watcher
+///    bootstraps instantly (and can show staleness) without waiting for SSE.
+///  - The sender's session id is persisted (`ownSessionId`) and restored on
+///    app start — previously the pairing screen wrote a pairing doc but the
+///    sync service kept `sessionId == ''`, so NOTHING was ever broadcast.
+///  - Creating a new code deletes the previous pairing doc + session node.
 library;
 
 import 'dart:async';
@@ -37,7 +48,7 @@ class SessionSyncService {
 
   final RtdbClient client;
   final SettingsService settings;
-  final OutboxQueue outbox;
+  final OutboxQueue? outbox;
   final String deviceId;
   final String sessionPrefix = 'RE_GHAIa_TADJENANET';
 
@@ -48,7 +59,7 @@ class SessionSyncService {
   SessionSyncService({
     required this.client,
     required this.settings,
-    required this.outbox,
+    this.outbox,
     required this.deviceId,
   });
 
@@ -61,7 +72,7 @@ class SessionSyncService {
   SyncStatus _snapshot() => SyncStatus(
         configured: client.configured,
         online: client.configured && sessionId.isNotEmpty,
-        queued: outbox.length,
+        queued: outbox?.length ?? 0,
         phase: !client.configured
             ? 'local_only'
             : sessionId.isNotEmpty
@@ -75,6 +86,13 @@ class SessionSyncService {
     _statusCtl?.add(_snapshot());
   }
 
+  /// Restores the session id persisted by a previous pairing so broadcasts
+  /// resume after an app restart without re-pairing.
+  void restoreSessionFromSettings() {
+    final sid = settings.settings.ownSessionId;
+    if (sid != null && sid.isNotEmpty) sessionId = sid;
+  }
+
   /// Creates a fresh pairing code for this device; valid 12 h.
   Future<String> createPairingCode(String deviceName) async {
     if (!client.configured) {
@@ -82,6 +100,8 @@ class SessionSyncService {
     }
     final ok = await client.signInAnonymously();
     if (!ok) throw PairingException('auth_failed');
+    final oldCode = settings.settings.pairingCode;
+    final oldSid = settings.settings.ownSessionId;
     sessionId = 's-$deviceId-${DateTime.now().millisecondsSinceEpoch}';
     final code = _generateCode();
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -98,8 +118,16 @@ class SessionSyncService {
     await settings.update(settings.settings.copyWith(
       pairingCode: () => code,
       pairingExpiresAtMs: now + pairingTtlHours * 3600 * 1000,
+      ownSessionId: () => sessionId,
     ));
     _notify();
+    // Housekeeping (best effort): drop the previous pairing doc + session.
+    if (oldCode != null && oldCode != code) {
+      unawaited(client.delete('/pairings/$oldCode.json'));
+    }
+    if (oldSid != null && oldSid.isNotEmpty && oldSid != sessionId) {
+      unawaited(client.delete('/sessions/$oldSid.json'));
+    }
     return code;
   }
 
@@ -140,25 +168,39 @@ class SessionSyncService {
     return List.generate(8, (_) => alphabet[rnd.nextInt(alphabet.length)]).join();
   }
 
-  /// Live broadcast of one payload. If offline/not configured -> outbox.
-  Future<void> broadcast(Map<String, dynamic> payload, bool online) async {
+  /// Sends one payload: PUT the sequential position + refresh the `latest`
+  /// node. On ANY failure the payload goes to the outbox (flushed every 30 s)
+  /// — the network itself is the connectivity probe.
+  Future<bool> broadcast(Map<String, dynamic> payload) async {
     final seq = (payload['seq'] ?? 0) as int;
-    if (!client.configured || sessionId.isEmpty || !online) {
-      await outbox.enqueue(seq, payload);
+    if (!client.configured || sessionId.isEmpty) {
+      await outbox?.enqueue(seq, payload);
       _notify();
-      return;
+      return false;
     }
-    final ok = await client.put('/sessions/$sessionId/positions/$seq.json', payload);
-    if (!ok) {
-      await outbox.enqueue(seq, payload);
+    var sent = false;
+    try {
+      sent = await client
+          .put('/sessions/$sessionId/positions/$seq.json', payload);
+      if (sent) {
+        // Best-effort: instant bootstrap + staleness display for watchers.
+        // Not awaited strictly — but keeping it awaited avoids interleaving
+        // two requests on the shared http client.
+        await client.put('/sessions/$sessionId/latest.json', payload);
+      }
+    } catch (_) {
+      sent = false;
     }
+    if (!sent) await outbox?.enqueue(seq, payload);
     _notify();
+    return sent;
   }
 
   /// Drains the outbox whenever called; returns entries sent.
   Future<int> flushOutbox() async {
-    if (!client.configured || sessionId.isEmpty) return 0;
-    final sent = await outbox.flush((seq, payload) async {
+    final ob = outbox;
+    if (!client.configured || sessionId.isEmpty || ob == null) return 0;
+    final sent = await ob.flush((seq, payload) async {
       return client.put('/sessions/$sessionId/positions/$seq.json', payload);
     });
     if (sent > 0) _notify();
@@ -177,18 +219,9 @@ class SessionSyncService {
     _flushTimer = null;
   }
 
-  /// Watch-mode stream of the remote train.
-  Stream<Map<String, dynamic>> watch(String remoteSessionId) {
-    // RTDB SSE emits put/patch events; we surface only the payload data.
-    return client.stream('/sessions/$remoteSessionId/positions.json')
-        .where((e) => e['event'] == 'put' || e['event'] == 'patch')
-        .map((e) => (e['data'] as Map<String, dynamic>));
-  }
-
   void dispose() {
     stopFlushLoop();
     _statusCtl?.close();
     _statusCtl = null;
-    client.dispose();
   }
 }

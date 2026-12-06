@@ -264,5 +264,26 @@
         "type": "String"
       }
     }
+  },
+  "watchConnOpen": "Live · connected",
+  "watchConnConnecting": "Connecting…",
+  "watchReconnecting": "Reconnecting…",
+  "watchConnError": "Connection error",
+  "lastUpdateSeconds": "Last update: {n} s ago",
+  "watchStaleWarning": "no data for a while — check the sender phone",
+  "errSyncNotConfigured": "Sync disabled: Firebase config missing (local-only mode)",
+  "errAuthFailed": "Sign-in failed — enable Anonymous sign-in in the Firebase console (Authentication → Sign-in method → Anonymous)",
+  "errRtdbWrite": "Database access failed — check Realtime Database rules (allow signed-in users on /pairings and /sessions)",
+  "errCodeNotFound": "Code not found or already ended",
+  "errCodeExpired": "Code expired — generate a new one on the sender phone",
+  "errTooManyAttempts": "Too many attempts — wait a minute",
+  "errNetwork": "Network error — check the internet connection",
+  "retry": "Retry",
+  "@lastUpdateSeconds": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   }
 }

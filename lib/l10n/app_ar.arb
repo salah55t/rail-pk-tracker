@@ -257,5 +257,26 @@
         "type": "String"
       }
     }
+  },
+  "watchConnOpen": "مباشر · متصل",
+  "watchConnConnecting": "جارٍ الاتصال…",
+  "watchReconnecting": "إعادة الاتصال…",
+  "watchConnError": "خطأ في الاتصال",
+  "lastUpdateSeconds": "آخر تحديث: قبل {n} ث",
+  "watchStaleWarning": "لا بيانات منذ فترة — تحقق من هاتف القطار",
+  "errSyncNotConfigured": "المزامنة معطّلة: إعداد Firebase غير موجود (وضع محلي)",
+  "errAuthFailed": "فشل تسجيل الدخول — فعّل تسجيل الدخول المجهول (Anonyme) في وحدة تحكم Firebase: Authentication → طريقة تسجيل الدخول → Anonyme",
+  "errRtdbWrite": "فشل الوصول إلى قاعدة البيانات — تحقق من قواعد Realtime Database (اسمح للمستخدمين المسجّلين بـ /pairings و /sessions)",
+  "errCodeNotFound": "الرمز غير موجود أو انتهى",
+  "errCodeExpired": "انتهت صلاحية الرمز — أنشئ رمزًا جديدًا من هاتف القطار",
+  "errTooManyAttempts": "محاولات كثيرة — انتظر دقيقة",
+  "errNetwork": "خطأ في الشبكة — تحقق من الاتصال بالإنترنت",
+  "retry": "إعادة المحاولة",
+  "@lastUpdateSeconds": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   }
 }

@@ -10,6 +10,7 @@ class AppSettings {
   final String languageCode; // ar | fr | en
   final String? pairingCode;
   final int pairingExpiresAtMs;
+  final String? ownSessionId; // sender: session this device broadcasts to
   final String? watchingSessionId;
   final bool backgroundTrackingEnabled;
 
@@ -19,6 +20,7 @@ class AppSettings {
     this.languageCode = 'ar',
     this.pairingCode,
     this.pairingExpiresAtMs = 0,
+    this.ownSessionId,
     this.watchingSessionId,
     this.backgroundTrackingEnabled = false,
   });
@@ -29,6 +31,7 @@ class AppSettings {
     String? languageCode,
     String? Function()? pairingCode,
     int? pairingExpiresAtMs,
+    String? Function()? ownSessionId,
     String? Function()? watchingSessionId,
     bool? backgroundTrackingEnabled,
   }) =>
@@ -39,6 +42,7 @@ class AppSettings {
         languageCode: languageCode ?? this.languageCode,
         pairingCode: pairingCode != null ? pairingCode() : this.pairingCode,
         pairingExpiresAtMs: pairingExpiresAtMs ?? this.pairingExpiresAtMs,
+        ownSessionId: ownSessionId != null ? ownSessionId() : this.ownSessionId,
         watchingSessionId:
             watchingSessionId != null ? watchingSessionId() : this.watchingSessionId,
         backgroundTrackingEnabled:
@@ -53,6 +57,7 @@ class SettingsService extends ChangeNotifier {
   static const _kLang = 'language_code';
   static const _kPairingCode = 'pairing_code';
   static const _kPairingExp = 'pairing_expires_ms';
+  static const _kOwnSession = 'own_session_id';
   static const _kWatch = 'watching_session_id';
   static const _kBg = 'background_tracking_enabled';
 
@@ -73,6 +78,7 @@ class SettingsService extends ChangeNotifier {
       languageCode: p.getString(_kLang) ?? 'ar',
       pairingCode: p.getString(_kPairingCode),
       pairingExpiresAtMs: p.getInt(_kPairingExp) ?? 0,
+      ownSessionId: p.getString(_kOwnSession),
       watchingSessionId: p.getString(_kWatch),
       backgroundTrackingEnabled: p.getBool(_kBg) ?? false,
     );
@@ -93,6 +99,11 @@ class SettingsService extends ChangeNotifier {
       } else {
         await p.setString(_kPairingCode, next.pairingCode!);
         await p.setInt(_kPairingExp, next.pairingExpiresAtMs);
+      }
+      if (next.ownSessionId == null) {
+        await p.remove(_kOwnSession);
+      } else {
+        await p.setString(_kOwnSession, next.ownSessionId!);
       }
       if (next.watchingSessionId == null) {
         await p.remove(_kWatch);

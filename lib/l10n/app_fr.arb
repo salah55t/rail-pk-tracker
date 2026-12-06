@@ -257,5 +257,26 @@
         "type": "String"
       }
     }
+  },
+  "watchConnOpen": "En direct · connecté",
+  "watchConnConnecting": "Connexion…",
+  "watchReconnecting": "Reconnexion…",
+  "watchConnError": "Erreur de connexion",
+  "lastUpdateSeconds": "Dernier point : il y a {n} s",
+  "watchStaleWarning": "plus de données — vérifiez le téléphone du train",
+  "errSyncNotConfigured": "Synchronisation désactivée : configuration Firebase absente (mode local)",
+  "errAuthFailed": "Échec de connexion — activez la connexion anonyme dans la console Firebase (Authentication → Sign-in method → Anonyme)",
+  "errRtdbWrite": "Accès à la base impossible — vérifiez les règles Realtime Database (autorisez les utilisateurs connectés sur /pairings et /sessions)",
+  "errCodeNotFound": "Code introuvable ou déjà terminé",
+  "errCodeExpired": "Code expiré — générez un nouveau code sur le téléphone du train",
+  "errTooManyAttempts": "Trop de tentatives — patientez une minute",
+  "errNetwork": "Erreur réseau — vérifiez la connexion Internet",
+  "retry": "Réessayer",
+  "@lastUpdateSeconds": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   }
 }

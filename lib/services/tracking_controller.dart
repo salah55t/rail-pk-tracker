@@ -18,7 +18,6 @@
 library;
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
@@ -39,6 +38,8 @@ class TrackingController {
   TrackingController() {
     unawaited(_initPersistedIdentity());
   }
+
+  bool _storesReady = false;
 
   /// MAX-RATE GPS (user request: "اجعل gps يعمل دائما ويتحدث لأقصى حد
   /// مسموح"). The position stream runs at the provider's native cadence
@@ -96,7 +97,12 @@ class TrackingController {
   }
 
   /// Loads device id + settings early so the UI can show the queue count and
-  /// the pairing code even before tracking starts. Never throws.
+  /// the pairing code even before tracking starts. Also opens Hive/outbox and
+  /// creates the sync service NOW (not in start()): the pairing screen
+  /// generates codes through it, and the sender's session id is restored so
+  /// broadcasts survive an app restart. v1.3.1 fix — previously the pairing
+  /// screen wrote a pairing doc but sync.sessionId stayed empty and NOTHING
+  /// was ever broadcast to /sessions/. Never throws.
   Future<void> _initPersistedIdentity() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -107,6 +113,62 @@ class TrackingController {
       _settings = svc.settings;
     } catch (e) {
       debugPrint('CONTROLLER: identity init failed: $e');
+    }
+    try {
+      if (!_storesReady) {
+        await Hive.initFlutter();
+        _storesReady = true;
+      }
+      outbox ??= await OutboxQueue.open(() => _deviceId);
+    } catch (e) {
+      debugPrint('CONTROLLER: outbox open failed: $e');
+      outbox = null;
+    }
+    await ensureSyncStack();
+  }
+
+  /// Creates (if needed) the RTDB client + sync service, restores the
+  /// persisted sender session id and starts the outbox flush loop.
+  Future<SessionSyncService?> ensureSyncStack() async {
+    if (sync != null) return sync;
+    try {
+      if (_settingsSvc == null) {
+        final svc = SettingsService();
+        await svc.load();
+        _settingsSvc = svc;
+        _settings = svc.settings;
+      }
+      final cfg = await FirebaseConfig.load();
+      if (!cfg.configured) return null;
+      sync = SessionSyncService(
+        client: RtdbClient(cfg),
+        settings: _settingsSvc!,
+        outbox: outbox,
+        deviceId: _deviceId,
+      );
+      sync!.restoreSessionFromSettings();
+      sync!.startFlushLoop();
+      return sync;
+    } catch (e) {
+      debugPrint('CONTROLLER: sync init failed: $e');
+      return null;
+    }
+  }
+
+  /// Called by the pairing screen: generates a code through the shared sync
+  /// service (writes the pairing doc, persists code + session id, cleans up
+  /// the previous pairing). Returns null on success or an error reason.
+  Future<String?> createPairingCode(String deviceName) async {
+    final s = await ensureSyncStack();
+    if (s == null) return 'sync_not_configured';
+    try {
+      await s.createPairingCode(deviceName);
+      return null;
+    } on PairingException catch (e) {
+      return e.reason;
+    } catch (e) {
+      debugPrint('CONTROLLER: createPairingCode failed: $e');
+      return 'network_error';
     }
   }
 
@@ -152,38 +214,19 @@ class TrackingController {
         return 'corridor_load_failed: $e';
       }
 
-      // Persistence + optional sync, each guarded: they must never break
-      // tracking.
+      // Persistence + optional sync (created already in _initPersistedIdentity;
+      // ensured again here as a fallback), each guarded.
       try {
-        await Hive.initFlutter();
-        outbox = await OutboxQueue.open(() => _deviceId);
+        if (!_storesReady) {
+          await Hive.initFlutter();
+          _storesReady = true;
+        }
+        outbox ??= await OutboxQueue.open(() => _deviceId);
       } catch (e) {
         debugPrint('CONTROLLER: outbox open failed: $e');
         outbox = null;
       }
-      try {
-        if (_settingsSvc == null) {
-          final svc = SettingsService();
-          await svc.load();
-          _settingsSvc = svc;
-        }
-        _settings = _settingsSvc!.settings;
-      } catch (e) {
-        debugPrint('CONTROLLER: settings load failed: $e');
-      }
-      try {
-        final cfg = await FirebaseConfig.load();
-        if (outbox != null && _settingsSvc != null) {
-          sync = SessionSyncService(
-              client: RtdbClient(cfg),
-              settings: _settingsSvc!,
-              outbox: outbox!,
-              deviceId: _deviceId);
-          sync!.startFlushLoop();
-        }
-      } catch (e) {
-        debugPrint('CONTROLLER: sync init failed: $e');
-      }
+      await ensureSyncStack();
 
       // Start OUR OWN guarded location foreground service: keeps fixes
       // flowing while the screen is off. All its Java/Kotlin code is
@@ -275,11 +318,12 @@ class TrackingController {
     _tickTimer = null;
     _broadcastTimer?.cancel();
     _broadcastTimer = null;
+    // Keep the sync stack + outbox alive after stop(): the pairing screen
+    // still works and a re-start must keep broadcasting under the SAME
+    // session id (watchers stay paired).
     try {
       sync?.stopFlushLoop();
     } catch (_) {}
-    sync = null;
-    outbox = null;
     snapper = null;
     _last = null;
     _running = false;
@@ -432,7 +476,6 @@ class TrackingController {
     if (r == null || r.lastRawLat == 0) return;
     final c = corridor;
     if (c == null) return;
-    final out = outbox;
     final snc = sync;
     List<double> snapped;
     try {
@@ -442,7 +485,6 @@ class TrackingController {
     }
     _seq++;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final online = await _probeOnline();
     final payload = Payload(
       sessionId: (snc?.sessionId ?? '').isEmpty ? _deviceId : snc!.sessionId,
       deviceId: _deviceId,
@@ -471,33 +513,27 @@ class TrackingController {
         'distance_to_next_station_km': r.distanceToNextKm,
         'info': r.info,
       },
-      queued: !online,
+      queued: false,
       fixTimestampUtc: r.timestampMs,
       sentTimestampUtc: now,
     );
-    if (snc == null || out == null) {
+    if (snc == null) {
       // No sync stack (init failed): skip broadcasting entirely.
       return;
     }
-    await snc.broadcast(payload.toJson(), online);
-    if (!online) {
-      // remember seq state even when offline
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setInt('last_seq', _seq);
-      } catch (_) {}
-    }
-  }
-
-  Future<bool> _probeOnline() async {
+    // v1.3.1: the PUT itself is the connectivity probe — no raw-socket check
+    // (TCP :53 is blocked on some Algerian mobile networks, which used to
+    // silently push every update into the outbox). broadcast() enqueues on
+    // failure and the flush loop retries every 30 s.
     try {
-      final s = await Socket.connect('1.1.1.1', 53,
-          timeout: const Duration(seconds: 3));
-      s.destroy();
-      return true;
-    } catch (_) {
-      return false;
+      await snc.broadcast(payload.toJson());
+    } catch (e) {
+      debugPrint('CONTROLLER: broadcast error: $e');
     }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('last_seq', _seq);
+    } catch (_) {}
   }
 
   String _newDeviceId(SharedPreferences prefs) {
