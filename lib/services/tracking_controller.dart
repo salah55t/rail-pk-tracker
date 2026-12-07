@@ -82,6 +82,22 @@ class TrackingController {
   double _lastSpeedKmh = 0;
   (List<double>, int)? _prevRaw;
 
+  // --- GPS health / auto-recovery (v1.3.3) ---
+  // Field log 2026-12-06 showed: "fix stream error: The location service on
+  // the device is disabled." -> the stream died and the user had to press
+  // stop/start manually. We now (a) watch the system location-service status
+  // and resume the stream the moment it is re-enabled, (b) run a watchdog
+  // that re-subscribes when the stream went silent or errored, and (c) emit
+  // a 60 s "gps health" line so "tracking not working" is diagnosable from
+  // the diagnostics log alone.
+  StreamSubscription<ServiceStatus>? _svcStatusSub;
+  Timer? _healthTimer;
+  bool _fixStreamBroken = false;
+  int _lastFixAtMs = 0;
+  double _lastFixAccM = 0;
+  int _fixCount = 0;
+  int _lastResubscribeAtMs = 0;
+
   bool get isRunning => _running;
   String get deviceId => _deviceId;
 
@@ -252,16 +268,7 @@ class TrackingController {
       // provider fix (~1 Hz) instead of throttling to 20 s. A failure here
       // is non-fatal; the snapper still runs and the UI shows NO_FIX.
       try {
-        _fixSub = Geolocator.getPositionStream(
-          locationSettings: AndroidSettings(
-            accuracy: LocationAccuracy.bestForNavigation,
-            distanceFilter: 0, // no filter: every provider fix
-            forceLocationManager: true,
-          ),
-        ).listen(_onFix, onError: (Object e) {
-          debugPrint('CONTROLLER: fix stream error: $e');
-          TrackingServiceControl.log('fix stream error: $e');
-        }, cancelOnError: false);
+        _subscribeFixes();
         await TrackingServiceControl.log('start: stream listening');
       } catch (e) {
         debugPrint('CONTROLLER: fix stream setup failed: $e');
@@ -272,6 +279,51 @@ class TrackingController {
         }
         return 'gps_stream_failed: $e';
       }
+
+      // Auto-recovery: if the user turns location OFF mid-trip the fix
+      // stream dies with LocationServiceDisabledException (seen in the field
+      // log). Resume automatically the moment the service is re-enabled —
+      // without requiring stop/start from the user.
+      try {
+        _svcStatusSub?.cancel();
+        _svcStatusSub = Geolocator.getServiceStatusStream().listen((status) {
+          try {
+            if (!_running) return;
+            if (status == ServiceStatus.enabled) {
+              if (_fixStreamBroken || _fixSub == null) {
+                _subscribeFixes();
+                TrackingServiceControl.log(
+                    'gps: service re-enabled — stream resumed');
+              }
+            } else {
+              _fixStreamBroken = true;
+              TrackingServiceControl.log('gps: service disabled — will auto-resume');
+            }
+          } catch (_) {}
+        }, onError: (Object e) {
+          TrackingServiceControl.log('gps: service status stream error: $e');
+        }, cancelOnError: false);
+      } catch (e) {
+        TrackingServiceControl.log('gps: service status listener failed: $e');
+      }
+
+      // One-line GPS health report every 60 s while running.
+      _healthTimer?.cancel();
+      _healthTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+        try {
+          if (!_running) return;
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          final ageS =
+              _lastFixAtMs == 0 ? -1 : (nowMs - _lastFixAtMs) / 1000.0;
+          final r = _last;
+          TrackingServiceControl.log(
+              'gps health: fixes=$_fixCount last_fix_age='
+              '${ageS.toStringAsFixed(0)}s acc=${_lastFixAccM.toStringAsFixed(0)}m '
+              'pk=${r == null ? "-" : r.pkM.toStringAsFixed(0)} '
+              'speed=${_lastSpeedKmh.toStringAsFixed(0)}km/h '
+              'paired=${(sync?.sessionId.isNotEmpty ?? false)}');
+        } catch (_) {}
+      });
 
       // 1 s snapping tick — guarded so one bad tick never kills the engine.
       _tickTimer?.cancel();
@@ -285,6 +337,7 @@ class TrackingController {
         } catch (e, st) {
           debugPrint('CONTROLLER: tick failed: $e\n$st');
         }
+        _maybeResubscribe();
       });
 
       _running = true;
@@ -322,6 +375,15 @@ class TrackingController {
     _tickTimer = null;
     _broadcastTimer?.cancel();
     _broadcastTimer = null;
+    _svcStatusSub?.cancel();
+    _svcStatusSub = null;
+    _healthTimer?.cancel();
+    _healthTimer = null;
+    _fixStreamBroken = false;
+    _lastFixAtMs = 0;
+    _lastFixAccM = 0;
+    _fixCount = 0;
+    _lastResubscribeAtMs = 0;
     // Keep the sync stack + outbox alive after stop(): the pairing screen
     // still works and a re-start must keep broadcasting under the SAME
     // session id (watchers stay paired).
@@ -363,6 +425,64 @@ class TrackingController {
     }
   }
 
+  /// (Re)subscribes the GPS fix stream. Called from start() and whenever the
+  /// location service comes back or the stream errored/went silent.
+  void _subscribeFixes() {
+    try {
+      _fixSub?.cancel();
+    } catch (_) {}
+    _fixSub = Geolocator.getPositionStream(
+      locationSettings: AndroidSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 0, // no filter: every provider fix
+        forceLocationManager: true,
+      ),
+    ).listen(_onFix, onError: (Object e) {
+      debugPrint('CONTROLLER: fix stream error: $e');
+      TrackingServiceControl.log('fix stream error: $e');
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('disabled') ||
+          msg.contains('unavailable') ||
+          msg.contains('denied')) {
+        _fixStreamBroken = true;
+      }
+    }, cancelOnError: false);
+    _fixStreamBroken = false;
+    _lastResubscribeAtMs = DateTime.now().millisecondsSinceEpoch;
+  }
+
+  /// Watchdog (called from the 1 s tick): if the fix stream errored earlier
+  /// (service was off) or delivered no accepted fix for >120 s while
+  /// running, re-subscribe — at most once per 120 s, and only when the
+  /// system location service is actually enabled (the status listener owns
+  /// the disabled case). Re-subscribing is passive: it never touches the
+  /// snapper, so the PK / session / watchers are unaffected.
+  Future<void> _maybeResubscribe() async {
+    try {
+      if (!_running) return;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (_lastResubscribeAtMs != 0 &&
+          nowMs - _lastResubscribeAtMs < 120000) {
+        return;
+      }
+      final noFixForMs = _lastFixAtMs == 0 ? -1 : nowMs - _lastFixAtMs;
+      final need =
+          _fixStreamBroken || (_lastFixAtMs != 0 && noFixForMs > 120000);
+      if (!need) return;
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      try {
+        if (!_running || !enabled) return;
+        final wasBroken = _fixStreamBroken;
+        final gapS =
+            noFixForMs < 0 ? null : (noFixForMs / 1000).toStringAsFixed(0);
+        _subscribeFixes();
+        TrackingServiceControl.log(
+            'gps: stream re-subscribed (was_broken=$wasBroken, '
+            'no_fix_for=${gapS == null ? "-" : "${gapS}s"})');
+      } catch (_) {}
+    } catch (_) {}
+  }
+
   void _onFix(Position p) {
     try {
       // --- anti-ghost gate (fix for the "PK 1 flash then vanish" bug) ---
@@ -384,6 +504,10 @@ class TrackingController {
         TrackingServiceControl.log('fix dropped: mocked position');
         return;
       }
+      // Accepted fix: update health counters (60 s health log + watchdog).
+      _fixCount++;
+      _lastFixAtMs = nowMs;
+      _lastFixAccM = p.accuracy;
       final fix = SnapFix(
         lat: p.latitude,
         lon: p.longitude,
@@ -536,9 +660,12 @@ class TrackingController {
     // silently push every update into the outbox). broadcast() enqueues on
     // failure and the flush loop retries every 30 s.
     try {
-      await snc.broadcast(payload.toJson());
+      final ok = await snc.broadcast(payload.toJson());
+      TrackingServiceControl.log(
+          'sync: seq=$_seq sent=$ok outbox=${outbox?.length ?? 0}');
     } catch (e) {
       debugPrint('CONTROLLER: broadcast error: $e');
+      TrackingServiceControl.log('sync: seq=$_seq error: $e');
     }
     try {
       final prefs = await SharedPreferences.getInstance();
