@@ -357,7 +357,10 @@ class CorridorPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.black);
+    // Transparent canvas: the host screen paints the black background (and
+    // the faint red neon watermark) UNDER this painter — the watermark must
+    // show through. Both hosts (main + watch screens) are black.
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.transparent);
     if (corridor.coords.length < 2) return;
 
     final p = proj ??

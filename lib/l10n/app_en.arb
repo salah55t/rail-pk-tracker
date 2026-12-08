@@ -101,6 +101,19 @@
       }
     }
   },
+  "etaHoursMinutes": "≈ {h} h {mm} min",
+  "@etaHoursMinutes": {
+    "placeholders": {
+      "h": {
+        "type": "int"
+      },
+      "mm": {
+        "type": "int"
+      }
+    }
+  },
+  "currentStation": "Current station",
+  "etaEstimate": "Estimated arrival",
   "updateEverySeconds": "Broadcast to Firebase every {n} s (GPS itself always updates at max rate)",
   "@updateEverySeconds": {
     "placeholders": {

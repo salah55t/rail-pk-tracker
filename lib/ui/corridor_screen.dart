@@ -418,12 +418,170 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     // precompute station labels (must not look up inherited widgets during
     // the paint phase)
     final labels = {for (final s in corridor.stations) s: _labelFor(s)};
-    return ZoomableCorridorView(
-      corridor: corridor,
-      trains: trains,
-      stationLabel: (s) => labels[s] ?? s.name,
-      rotateToFit: _stripView,
+    final l = AppLocalizations.of(context)!;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Layer 1 — faint glowing RED NEON watermark with the line name,
+        // behind the whole canvas (the corridor painter paints a transparent
+        // background so this shows through). Never intercepts gestures.
+        IgnorePointer(child: Center(child: _neonWatermark(corridor))),
+        // Layer 2 — the live zoomable corridor canvas.
+        ZoomableCorridorView(
+          corridor: corridor,
+          trains: trains,
+          stationLabel: (s) => labels[s] ?? s.name,
+          rotateToFit: _stripView,
+        ),
+        // Layer 3 — LEFT station panel: current station, next station and
+        // the estimated time of arrival to it.
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: IgnorePointer(
+              child: _stationPanel(corridor, snap, gps, l),
+            ),
+          ),
+        ),
+      ],
     );
+  }
+
+  /// Line name for the neon watermark (first → last station, locale-aware).
+  Widget _neonWatermark(CorridorData corridor) {
+    final st = corridor.stations;
+    if (st.isEmpty) return const SizedBox.shrink();
+    final ar = Localizations.localeOf(context).languageCode == 'ar';
+    String nm(Station s) =>
+        ar ? (s.nameAr.isNotEmpty ? s.nameAr : s.name) : s.name;
+    final a = nm(st.first);
+    final b = nm(st.last);
+    final text = ar ? '$a ← $b' : '$a → $b';
+    final red = CorridorPainter.neonRed;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        maxLines: 1,
+        style: TextStyle(
+          fontSize: 42,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 2,
+          // Faint core + layered red glow = a dimmed neon sign.
+          color: red.withValues(alpha: 0.20),
+          shadows: [
+            Shadow(color: red.withValues(alpha: 0.55), blurRadius: 16),
+            Shadow(color: red.withValues(alpha: 0.32), blurRadius: 44),
+            Shadow(color: red.withValues(alpha: 0.18), blurRadius: 90),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// LEFT panel: current station / next station / estimated arrival time.
+  /// Display-only (wrapped in IgnorePointer by the caller) so pinch-zoom
+  /// and pan gestures pass through to the corridor canvas beneath it.
+  Widget _stationPanel(CorridorData corridor, Map<String, dynamic>? snap,
+      _GpsVisual gps, AppLocalizations l) {
+    final red = CorridorPainter.neonRed;
+    final hasFix = gps.hasFix;
+    final pk = (snap?['pk_m'] as num?)?.toDouble();
+    Station? cur;
+    Station? next;
+    if (hasFix && pk != null) {
+      cur = _nearestStation(corridor, pk);
+      // Direction-aware "next": eastbound → first station ahead at higher
+      // PK, westbound (towards Réghaïa) → first station behind at lower PK.
+      final westbound = (snap?['direction'] as String? ?? 'stopped') == 'westbound';
+      next = westbound
+          ? corridor.firstStationBefore(pk)
+          : corridor.nextStationAfter(pk);
+    }
+    final speedKmh =
+        hasFix ? ((snap?['speed_kmh'] as num?) ?? 0).toDouble() : 0.0;
+    String eta = '–';
+    if (hasFix && pk != null && next != null) {
+      final distKm = ((next.pkM - pk).abs()) / 1000.0;
+      final distStr = distKm < 0.1
+          ? distKm.toStringAsFixed(2)
+          : distKm.toStringAsFixed(1);
+      if (speedKmh > 2) {
+        final min = distKm / speedKmh * 60;
+        eta = min < 60
+            ? l.etaMinutes(min.round())
+            : l.etaHoursMinutes(min ~/ 60, (min % 60).round());
+      } else {
+        eta = l.distanceToNext(distStr);
+      }
+    }
+    String nm(Station? s) {
+      if (s == null) return l.dataUnknown;
+      final ar = Localizations.localeOf(context).languageCode == 'ar';
+      return ar ? (s.nameAr.isNotEmpty ? s.nameAr : s.name) : s.name;
+    }
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 200),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: red.withValues(alpha: 0.45), width: 1),
+          boxShadow: [
+            BoxShadow(color: red.withValues(alpha: 0.22), blurRadius: 18),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _panelRow(l.currentStation, nm(cur), Colors.white),
+            const SizedBox(height: 8),
+            _panelRow(l.nextStation, nm(next), CorridorPainter.neonGreen),
+            const SizedBox(height: 8),
+            _panelRow(l.etaEstimate, eta, red),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _panelRow(String label, String value, Color valueColor) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label,
+            style: TextStyle(fontSize: 10, color: Colors.grey.shade500)),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+              fontSize: 15, fontWeight: FontWeight.bold, color: valueColor),
+        ),
+      ],
+    );
+  }
+
+  /// Nearest station by chainage — the "where am I now" answer: exactly the
+  /// station when parked there, the closer one while between stations.
+  Station? _nearestStation(CorridorData corridor, double pk) {
+    Station? best;
+    var bestD = double.infinity;
+    for (final s in corridor.stations) {
+      final d = (s.pkM - pk).abs();
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
   }
 
   String _labelFor(Station s) {

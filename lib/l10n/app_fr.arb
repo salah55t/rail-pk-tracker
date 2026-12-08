@@ -101,6 +101,19 @@
       }
     }
   },
+  "etaHoursMinutes": "≈ {h} h {mm} min",
+  "@etaHoursMinutes": {
+    "placeholders": {
+      "h": {
+        "type": "int"
+      },
+      "mm": {
+        "type": "int"
+      }
+    }
+  },
+  "currentStation": "Gare actuelle",
+  "etaEstimate": "Temps estimé d'arrivée",
   "updateEverySeconds": "Envoi à Firebase toutes les {n} s (le GPS se met à jour en continu)",
   "@updateEverySeconds": {
     "placeholders": {

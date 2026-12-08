@@ -101,6 +101,19 @@
       }
     }
   },
+  "etaHoursMinutes": "≈ {h} س {mm} د",
+  "@etaHoursMinutes": {
+    "placeholders": {
+      "h": {
+        "type": "int"
+      },
+      "mm": {
+        "type": "int"
+      }
+    }
+  },
+  "currentStation": "المحطة الحالية",
+  "etaEstimate": "الوقت المقدر للوصول",
   "updateEverySeconds": "الإرسال إلى Firebase كل {n} ثانية (تتبع GPS يتحدث دائماً بأقصى معدل)",
   "@updateEverySeconds": {
     "placeholders": {
