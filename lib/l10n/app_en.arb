@@ -114,6 +114,7 @@
   },
   "currentStation": "Current station",
   "etaEstimate": "Estimated arrival",
+  "programmedBy": "App programmed by Ferkos salah",
   "updateEverySeconds": "Broadcast to Firebase every {n} s (GPS itself always updates at max rate)",
   "@updateEverySeconds": {
     "placeholders": {

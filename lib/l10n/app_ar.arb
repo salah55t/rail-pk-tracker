@@ -114,6 +114,7 @@
   },
   "currentStation": "المحطة الحالية",
   "etaEstimate": "الوقت المقدر للوصول",
+  "programmedBy": "برمجة التطبيق من طرف Ferkos salah",
   "updateEverySeconds": "الإرسال إلى Firebase كل {n} ثانية (تتبع GPS يتحدث دائماً بأقصى معدل)",
   "@updateEverySeconds": {
     "placeholders": {

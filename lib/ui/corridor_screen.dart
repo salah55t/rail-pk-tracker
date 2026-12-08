@@ -422,10 +422,26 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Layer 1 — faint glowing RED NEON watermark with the line name,
-        // behind the whole canvas (the corridor painter paints a transparent
-        // background so this shows through). Never intercepts gestures.
-        IgnorePointer(child: Center(child: _neonWatermark(corridor))),
+        // Layer 1 — background branding: the app's red-neon logo centered
+        // on the canvas (same artwork as the launcher icon, dimmed to a
+        // watermark) + a small "programmed by Ferkos salah" credit pinned
+        // to the bottom. Both non-interactive: gestures pass through to
+        // the corridor canvas beneath.
+        IgnorePointer(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Center(child: _logoWatermark()),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: _creditWatermark(),
+                ),
+              ),
+            ],
+          ),
+        ),
         // Layer 2 — the live zoomable corridor canvas.
         ZoomableCorridorView(
           corridor: corridor,
@@ -433,12 +449,13 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
           stationLabel: (s) => labels[s] ?? s.name,
           rotateToFit: _stripView,
         ),
-        // Layer 3 — LEFT station panel: current station, next station and
-        // the estimated time of arrival to it.
+        // Layer 3 — TOP-LEFT station panel: current station, next station
+        // and the estimated time of arrival to it (moved to the top of the
+        // left edge per user request so it never covers the logo).
         Align(
-          alignment: Alignment.centerLeft,
+          alignment: Alignment.topLeft,
           child: Padding(
-            padding: const EdgeInsets.only(left: 8),
+            padding: const EdgeInsets.only(left: 8, top: 8),
             child: IgnorePointer(
               child: _stationPanel(corridor, snap, gps, l),
             ),
@@ -448,33 +465,50 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     );
   }
 
-  /// Line name for the neon watermark (first → last station, locale-aware).
-  Widget _neonWatermark(CorridorData corridor) {
-    final st = corridor.stations;
-    if (st.isEmpty) return const SizedBox.shrink();
-    final ar = Localizations.localeOf(context).languageCode == 'ar';
-    String nm(Station s) =>
-        ar ? (s.nameAr.isNotEmpty ? s.nameAr : s.name) : s.name;
-    final a = nm(st.first);
-    final b = nm(st.last);
-    final text = ar ? '$a ← $b' : '$a → $b';
+  /// Faded app logo in the middle of the corridor view: the red neon train
+  /// roundel (assets/app_logo.png — the same artwork as the launcher icon),
+  /// dimmed so it reads as a watermark, with a soft red halo behind it.
+  Widget _logoWatermark() {
     final red = CorridorPainter.neonRed;
+    return Opacity(
+      opacity: 0.50,
+      child: Container(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+                color: red.withValues(alpha: 0.20),
+                blurRadius: 80,
+                spreadRadius: 14),
+          ],
+        ),
+        child: Image.asset('assets/app_logo.png',
+            width: 180, height: 180, fit: BoxFit.contain),
+      ),
+    );
+  }
+
+  /// Small faded red-neon credit pinned to the bottom of the corridor view
+  /// ("برمجة التطبيق من طرف Ferkos salah" in the Arabic locale). Deliberately
+  /// small ("بخط صغير نسبيا") — a signature, not a headline.
+  Widget _creditWatermark() {
+    final red = CorridorPainter.neonRed;
+    final l = AppLocalizations.of(context)!;
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: Text(
-        text,
+        l.programmedBy,
         textAlign: TextAlign.center,
         maxLines: 1,
         style: TextStyle(
-          fontSize: 42,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 2,
-          // Faint core + layered red glow = a dimmed neon sign.
-          color: red.withValues(alpha: 0.20),
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 1.2,
+          // Faint core + layered red glow = a dimmed neon signature.
+          color: red.withValues(alpha: 0.35),
           shadows: [
-            Shadow(color: red.withValues(alpha: 0.55), blurRadius: 16),
-            Shadow(color: red.withValues(alpha: 0.32), blurRadius: 44),
-            Shadow(color: red.withValues(alpha: 0.18), blurRadius: 90),
+            Shadow(color: red.withValues(alpha: 0.50), blurRadius: 12),
+            Shadow(color: red.withValues(alpha: 0.28), blurRadius: 34),
           ],
         ),
       ),

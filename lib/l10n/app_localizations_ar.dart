@@ -12,6 +12,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get appName => 'متتبع أعمدة السكة';
 
   @override
+  String get programmedBy => 'برمجة التطبيق من طرف Ferkos salah';
+
+  @override
   String get pkLabel => 'عمود الكيلومتر (PK)';
 
   @override

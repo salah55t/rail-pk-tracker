@@ -12,6 +12,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appName => 'Rail PK Tracker';
 
   @override
+  String get programmedBy => 'App programmed by Ferkos salah';
+
+  @override
   String get pkLabel => 'Chainage';
 
   @override

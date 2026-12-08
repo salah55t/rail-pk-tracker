@@ -106,6 +106,12 @@ abstract class AppLocalizations {
   /// **'Rail PK Tracker'**
   String get appName;
 
+  /// No description provided for @programmedBy.
+  ///
+  /// In en, this message translates to:
+  /// **'App programmed by Ferkos salah'**
+  String get programmedBy;
+
   /// No description provided for @pkLabel.
   ///
   /// In en, this message translates to:
