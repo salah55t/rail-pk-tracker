@@ -53,9 +53,27 @@ class TrackingController {
   /// isBetterLocation() always accepts a first fix (no baseline yet). That
   /// stale cached fix — possibly hours old and kilometres away — is what
   /// flashed the fake "PK 1" signal before vanishing. Anything older than
-  /// [maxFixAgeMs] (or newer than the clock by a margin) never reaches the
-  /// snapper.
+  /// [maxFixAgeMs] never reaches the snapper.
+  ///
+  /// Clock-skew compensation (v1.3.5): field log 2026-12-08 showed a device
+  /// whose clock ran ~2.15 s BEHIND GPS time, so every fresh fix arrived
+  /// with a NEGATIVE age (~-2150 ms) and the old fixed "-2000 ms future
+  /// margin" rejected ALL of them (fixes=0, pk=0, nothing on the map).
+  /// The skew is now LEARNED from the stream itself (the most-future
+  /// timestamp ever seen) and every fix timestamp is normalised into the
+  /// device clock domain before any age logic, so fresh fixes pass with
+  /// age ≈ 0 while genuine cached replays stay stale-positive and are
+  /// still rejected. Also fixes the dead-reckoning clock: the snapper's
+  /// tick() compares fix timestamps with the device clock, so without
+  /// normalisation the skew silently inflated the "time since last fix"
+  /// and would have triggered spurious ESTIMATED states.
   static const maxFixAgeMs = 8000;
+
+  /// Learned device-vs-GPS clock offset (ms). Positive = the device clock
+  /// lags GPS time by this much. Learned on the fly, never persisted (the
+  /// first accepted fix re-establishes it after an app restart).
+  int _clockSkewMs = 0;
+  int _lastSkewLogMs = 0;
 
   CorridorData? corridor;
   TrackSnapper? snapper;
@@ -321,6 +339,7 @@ class TrackingController {
               '${ageS.toStringAsFixed(0)}s acc=${_lastFixAccM.toStringAsFixed(0)}m '
               'pk=${r == null ? "-" : r.pkM.toStringAsFixed(0)} '
               'speed=${_lastSpeedKmh.toStringAsFixed(0)}km/h '
+              'skew=${_clockSkewMs}ms '
               'paired=${(sync?.sessionId.isNotEmpty ?? false)}');
         } catch (_) {}
       });
@@ -491,11 +510,28 @@ class TrackingController {
       // fix (isBetterLocation has no baseline yet). Reject stale cached
       // fixes and mocked positions BEFORE they reach the snapper; the UI
       // keeps showing the last good position (faded) meanwhile.
+      //
+      // --- clock-skew normalisation (v1.3.5, see maxFixAgeMs doc) ---
+      // Learn the device-vs-GPS offset from the most-future fix seen, then
+      // compare ages in the DEVICE clock domain.
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-      final fixAgeMs = nowMs - p.timestamp.millisecondsSinceEpoch;
+      final rawTsMs = p.timestamp.millisecondsSinceEpoch;
+      final rawAgeMs = nowMs - rawTsMs;
+      final futureByMs = rawAgeMs < 0 ? -rawAgeMs : 0;
+      if (futureByMs > _clockSkewMs) {
+        _clockSkewMs = futureByMs;
+        if (_clockSkewMs > 1500 && nowMs - _lastSkewLogMs > 60000) {
+          _lastSkewLogMs = nowMs;
+          TrackingServiceControl.log('gps: clock skew detected — device '
+              'clock ${_clockSkewMs}ms behind GPS time; compensating');
+        }
+      }
+      final fixTsMs = rawTsMs + _clockSkewMs; // device-clock domain
+      final fixAgeMs = nowMs - fixTsMs;
       if (fixAgeMs < -2000 || fixAgeMs > maxFixAgeMs) {
         debugPrint('CONTROLLER: dropped stale/cached fix '
-            '(age ${fixAgeMs}ms acc=${p.accuracy}m)');
+            '(age ${fixAgeMs}ms raw=${rawAgeMs}ms skew=${_clockSkewMs}ms '
+            'acc=${p.accuracy}m)');
         TrackingServiceControl.log(
             'fix dropped: stale/cached age=${fixAgeMs}ms acc=${p.accuracy}m');
         return;
@@ -513,7 +549,10 @@ class TrackingController {
         lon: p.longitude,
         accuracyM: p.accuracy,
         speedMs: p.speed >= 0 ? p.speed : 0,
-        timestampMs: p.timestamp.millisecondsSinceEpoch,
+        // Normalised (device-domain) timestamp: keeps the snapper's dead
+        // reckoning clock (tick vs fix time) free of the device-vs-GPS
+        // skew, and the UI staleness display honest.
+        timestampMs: fixTsMs,
       );
       _lastSpeedKmh = _speedFor(fix);
       final s = snapper;

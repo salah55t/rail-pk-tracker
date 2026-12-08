@@ -1,7 +1,7 @@
 name: rail_pk_tracker
 description: "Rail PK Tracker - real-time train position tracking on the Algiers-Constantine line (Reghaia -> Tadjenant), snapped to the OSM corridor and broadcast to a paired receiver."
 publish_to: "none"
-version: 1.3.4+9
+version: 1.3.5+10
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
