@@ -283,7 +283,7 @@ abstract class AppLocalizations {
   /// No description provided for @yourCode.
   ///
   /// In en, this message translates to:
-  /// **'Your pairing code (valid 12 h)'**
+  /// **'Your pairing code'**
   String get yourCode;
 
   /// No description provided for @generateCode.
@@ -291,6 +291,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Generate pairing code'**
   String get generateCode;
+
+  /// No description provided for @codeValidity.
+  ///
+  /// In en, this message translates to:
+  /// **'Code validity'**
+  String get codeValidity;
+
+  /// No description provided for @ttlHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{h} h'**
+  String ttlHours(int h);
+
+  /// No description provided for @ttlDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{d} days'**
+  String ttlDays(int d);
+
+  /// No description provided for @cancelCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke code'**
+  String get cancelCode;
+
+  /// No description provided for @cancelCodeConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'The pairing code and its session will be deleted from the server; watchers will no longer see your location. You can generate a new code afterwards. Continue?'**
+  String get cancelCodeConfirm;
+
+  /// No description provided for @codeCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Pairing code revoked. Generate a new one when needed.'**
+  String get codeCancelled;
+
+  /// No description provided for @revokeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to revoke the code: {reason}'**
+  String revokeFailed(String reason);
+
+  /// No description provided for @autoStartFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-start failed — press the start button to retry.'**
+  String get autoStartFailed;
 
   /// No description provided for @enterCode.
   ///

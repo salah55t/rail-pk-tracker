@@ -64,8 +64,37 @@
   "syncDisabled": "Sync non configurée (mode LOCAL-UNIQUE). Ajoutez les clés Firebase dans assets/firebase_config.json.",
   "syncActive": "Sync active",
   "syncQueued": "Hors ligne – paquets en file",
-  "yourCode": "Votre code d'appairage (valable 12 h)",
+  "yourCode": "Votre code d'appairage",
   "generateCode": "Générer un code d'appairage",
+  "codeValidity": "Durée de validité du code",
+  "ttlHours": "{h} h",
+  "@ttlHours": {
+    "placeholders": {
+      "h": {
+        "type": "int"
+      }
+    }
+  },
+  "ttlDays": "{d} jours",
+  "@ttlDays": {
+    "placeholders": {
+      "d": {
+        "type": "int"
+      }
+    }
+  },
+  "cancelCode": "Révoquer le code",
+  "cancelCodeConfirm": "Le code d'appairage et sa session seront supprimés du serveur ; les observateurs ne verront plus votre position. Vous pourrez générer un nouveau code ensuite. Continuer ?",
+  "codeCancelled": "Code d'appairage révoqué. Générez-en un nouveau si besoin.",
+  "revokeFailed": "Échec de la révocation du code : {reason}",
+  "@revokeFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "autoStartFailed": "Démarrage automatique impossible — appuyez sur le bouton de démarrage.",
   "enterCode": "Saisir un code émetteur pour suivre",
   "watch": "Suivre",
   "watchMode": "Suivi du train",

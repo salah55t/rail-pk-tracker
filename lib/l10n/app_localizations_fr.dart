@@ -111,10 +111,43 @@ class AppLocalizationsFr extends AppLocalizations {
   String get syncQueued => 'Hors ligne – paquets en file';
 
   @override
-  String get yourCode => 'Votre code d\'appairage (valable 12 h)';
+  String get yourCode => 'Votre code d\'appairage';
 
   @override
   String get generateCode => 'Générer un code d\'appairage';
+
+  @override
+  String get codeValidity => 'Durée de validité du code';
+
+  @override
+  String ttlHours(int h) {
+    return '$h h';
+  }
+
+  @override
+  String ttlDays(int d) {
+    return '$d jours';
+  }
+
+  @override
+  String get cancelCode => 'Révoquer le code';
+
+  @override
+  String get cancelCodeConfirm =>
+      'Le code d\'appairage et sa session seront supprimés du serveur ; les observateurs ne verront plus votre position. Vous pourrez générer un nouveau code ensuite. Continuer ?';
+
+  @override
+  String get codeCancelled =>
+      'Code d\'appairage révoqué. Générez-en un nouveau si besoin.';
+
+  @override
+  String revokeFailed(String reason) {
+    return 'Échec de la révocation du code : $reason';
+  }
+
+  @override
+  String get autoStartFailed =>
+      'Démarrage automatique impossible — appuyez sur le bouton de démarrage.';
 
   @override
   String get enterCode => 'Saisir un code émetteur pour suivre';

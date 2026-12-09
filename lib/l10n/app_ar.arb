@@ -64,8 +64,37 @@
   "syncDisabled": "المزامنة غير مهيأة (وضع محلي فقط). أضف مفاتيح Firebase في assets/firebase_config.json.",
   "syncActive": "المزامنة نشطة",
   "syncQueued": "غير متصل – الحزم في القائمة",
-  "yourCode": "رمز الاقتران الخاص بك (صالح 12 ساعة)",
+  "yourCode": "رمز الاقتران الخاص بك",
   "generateCode": "إنشاء رمز اقتران",
+  "codeValidity": "مدة صلاحية الرمز",
+  "ttlHours": "{h} سا",
+  "@ttlHours": {
+    "placeholders": {
+      "h": {
+        "type": "int"
+      }
+    }
+  },
+  "ttlDays": "{d} أيام",
+  "@ttlDays": {
+    "placeholders": {
+      "d": {
+        "type": "int"
+      }
+    }
+  },
+  "cancelCode": "إلغاء الرمز",
+  "cancelCodeConfirm": "سيتم حذف رمز الاقتران وجلسته من الخادم، ولن يستطيع المتابعون بعد الآن رؤية موقعك. يمكن إنشاء رمز جديد بعد ذلك. هل تريد المتابعة؟",
+  "codeCancelled": "تم إلغاء رمز الاقتران. أنشئ رمزاً جديداً عند الحاجة.",
+  "revokeFailed": "تعذّر إلغاء الرمز: {reason}",
+  "@revokeFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "autoStartFailed": "تعذّر بدء التتبع تلقائياً — اضغط زر البدء للمحاولة.",
   "enterCode": "أدخل رمز المُرسل للمتابعة",
   "watch": "متابعة",
   "watchMode": "متابعة القطار",

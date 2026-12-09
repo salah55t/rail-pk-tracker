@@ -64,8 +64,37 @@
   "syncDisabled": "Sync not configured (LOCAL-ONLY mode). Add Firebase keys in assets/firebase_config.json.",
   "syncActive": "Sync active",
   "syncQueued": "Offline – packets queued",
-  "yourCode": "Your pairing code (valid 12 h)",
+  "yourCode": "Your pairing code",
   "generateCode": "Generate pairing code",
+  "codeValidity": "Code validity",
+  "ttlHours": "{h} h",
+  "@ttlHours": {
+    "placeholders": {
+      "h": {
+        "type": "int"
+      }
+    }
+  },
+  "ttlDays": "{d} days",
+  "@ttlDays": {
+    "placeholders": {
+      "d": {
+        "type": "int"
+      }
+    }
+  },
+  "cancelCode": "Revoke code",
+  "cancelCodeConfirm": "The pairing code and its session will be deleted from the server; watchers will no longer see your location. You can generate a new code afterwards. Continue?",
+  "codeCancelled": "Pairing code revoked. Generate a new one when needed.",
+  "revokeFailed": "Failed to revoke the code: {reason}",
+  "@revokeFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "autoStartFailed": "Auto-start failed — press the start button to retry.",
   "enterCode": "Enter a sender code to watch",
   "watch": "Watch",
   "watchMode": "Watching train",

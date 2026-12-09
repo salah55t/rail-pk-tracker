@@ -111,10 +111,43 @@ class AppLocalizationsAr extends AppLocalizations {
   String get syncQueued => 'غير متصل – الحزم في القائمة';
 
   @override
-  String get yourCode => 'رمز الاقتران الخاص بك (صالح 12 ساعة)';
+  String get yourCode => 'رمز الاقتران الخاص بك';
 
   @override
   String get generateCode => 'إنشاء رمز اقتران';
+
+  @override
+  String get codeValidity => 'مدة صلاحية الرمز';
+
+  @override
+  String ttlHours(int h) {
+    return '$h سا';
+  }
+
+  @override
+  String ttlDays(int d) {
+    return '$d أيام';
+  }
+
+  @override
+  String get cancelCode => 'إلغاء الرمز';
+
+  @override
+  String get cancelCodeConfirm =>
+      'سيتم حذف رمز الاقتران وجلسته من الخادم، ولن يستطيع المتابعون بعد الآن رؤية موقعك. يمكن إنشاء رمز جديد بعد ذلك. هل تريد المتابعة؟';
+
+  @override
+  String get codeCancelled =>
+      'تم إلغاء رمز الاقتران. أنشئ رمزاً جديداً عند الحاجة.';
+
+  @override
+  String revokeFailed(String reason) {
+    return 'تعذّر إلغاء الرمز: $reason';
+  }
+
+  @override
+  String get autoStartFailed =>
+      'تعذّر بدء التتبع تلقائياً — اضغط زر البدء للمحاولة.';
 
   @override
   String get enterCode => 'أدخل رمز المُرسل للمتابعة';

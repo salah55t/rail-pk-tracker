@@ -111,10 +111,43 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncQueued => 'Offline – packets queued';
 
   @override
-  String get yourCode => 'Your pairing code (valid 12 h)';
+  String get yourCode => 'Your pairing code';
 
   @override
   String get generateCode => 'Generate pairing code';
+
+  @override
+  String get codeValidity => 'Code validity';
+
+  @override
+  String ttlHours(int h) {
+    return '$h h';
+  }
+
+  @override
+  String ttlDays(int d) {
+    return '$d days';
+  }
+
+  @override
+  String get cancelCode => 'Revoke code';
+
+  @override
+  String get cancelCodeConfirm =>
+      'The pairing code and its session will be deleted from the server; watchers will no longer see your location. You can generate a new code afterwards. Continue?';
+
+  @override
+  String get codeCancelled =>
+      'Pairing code revoked. Generate a new one when needed.';
+
+  @override
+  String revokeFailed(String reason) {
+    return 'Failed to revoke the code: $reason';
+  }
+
+  @override
+  String get autoStartFailed =>
+      'Auto-start failed — press the start button to retry.';
 
   @override
   String get enterCode => 'Enter a sender code to watch';

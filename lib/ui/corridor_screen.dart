@@ -56,6 +56,10 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   bool _tracking = false;
   bool _starting = false;
   bool _alertOpen = false;
+
+  /// v1.3.7: tracking auto-starts on every app open (permissions are
+  /// requested first). Guarded so a hot-restart/rebuild never re-triggers it.
+  bool _autoStartDone = false;
   Timer? _uiTicker;
 
   /// 2 Hz staleness ticker: keeps the GPS dot fade, the signal chip and the
@@ -68,6 +72,9 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     _uiTicker = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (mounted) setState(() {});
     });
+    // v1.3.7: the app starts working DIRECTLY when opened — request every
+    // needed permission and launch tracking without waiting for a tap.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoStartTracking());
   }
 
   @override
@@ -84,6 +91,20 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   static const _permChannel =
       MethodChannel('dz.railpk.rail_pk_tracker/permissions');
 
+  /// v1.3.7: asks Android to exempt the app from battery optimization
+  /// (whitelist) so the foreground service survives aggressive OEM battery
+  /// savers (Algerian networks use heavily customized Android builds).
+  /// The native side is a no-op when already exempt. Never blocks tracking.
+  Future<void> _requestBatteryExemption() async {
+    try {
+      await _permChannel
+          .invokeMethod('requestIgnoreBatteryOptimizations')
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // Non-fatal: tracking still works, just with the stock throttling.
+    }
+  }
+
   /// Ask Android 13+ for the POST_NOTIFICATIONS permission so the tracking
   /// notification is visible. Never throws or hangs; returns true when granted
   /// or not needed (older Android versions).
@@ -95,6 +116,40 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
       return r ?? true;
     } catch (_) {
       return true; // never block tracking on this
+    }
+  }
+
+  /// v1.3.7 auto-start: runs once per app launch, right after the first
+  /// frame. Requests ALL permissions the app needs to operate (fine
+  /// location, background location guidance, notifications, battery
+  /// exemption) and then starts tracking. Any failure degrades to a silent
+  /// return — the manual start button remains available.
+  Future<void> _autoStartTracking() async {
+    if (_autoStartDone || !mounted) return;
+    _autoStartDone = true;
+    try {
+      final ok = await _ensurePermissions();
+      if (!ok || !mounted) return;
+      // Android 13+: the FGS notification needs POST_NOTIFICATIONS.
+      await _requestNotificationPermission();
+      final err = await ref.read(trackingControllerProvider).start();
+      if (!mounted) return;
+      if (err == null) {
+        setState(() => _tracking = true);
+        // Battery whitelist AFTER tracking is running (only until granted).
+        unawaited(_requestBatteryExemption());
+      } else {
+        final l = AppLocalizations.of(context);
+        if (l != null) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(err == 'permission_denied'
+                  ? l.permissionNeeded
+                  : l.autoStartFailed),
+              backgroundColor: CorridorPainter.neonRed));
+        }
+      }
+    } catch (e) {
+      debugPrint('AUTO-START failed: $e');
     }
   }
 

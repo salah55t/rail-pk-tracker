@@ -195,17 +195,38 @@ class TrackingController {
 
   /// Called by the pairing screen: generates a code through the shared sync
   /// service (writes the pairing doc, persists code + session id, cleans up
-  /// the previous pairing). Returns null on success or an error reason.
-  Future<String?> createPairingCode(String deviceName) async {
+  /// the previous pairing). [ttlHours] selects the validity — v1.3.7 offers
+  /// 12 h / 24 h / 48 h / 72 h / 7 d. Returns null on success or an error
+  /// reason.
+  Future<String?> createPairingCode(String deviceName,
+      {int ttlHours = SessionSyncService.defaultPairingTtlHours}) async {
     final s = await ensureSyncStack();
     if (s == null) return 'sync_not_configured';
     try {
-      await s.createPairingCode(deviceName);
+      await s.createPairingCode(deviceName, ttlHours: ttlHours);
       return null;
     } on PairingException catch (e) {
       return e.reason;
     } catch (e) {
       debugPrint('CONTROLLER: createPairingCode failed: $e');
+      return 'network_error';
+    }
+  }
+
+  /// v1.3.7: revokes the current pairing (deletes the pairing doc + session
+  /// node from the server, clears persisted pairing state, stops
+  /// broadcasting). Returns null on success or an error reason. Never throws.
+  Future<String?> cancelPairing() async {
+    final s = await ensureSyncStack();
+    if (s == null) return 'sync_not_configured';
+    try {
+      await s.cancelPairing();
+      await TrackingServiceControl.log('pairing: revoked by user');
+      return null;
+    } on PairingException catch (e) {
+      return e.reason;
+    } catch (e) {
+      debugPrint('CONTROLLER: cancelPairing failed: $e');
       return 'network_error';
     }
   }
