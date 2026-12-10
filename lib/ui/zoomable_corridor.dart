@@ -148,7 +148,13 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
 
   late final AnimationController _anim = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 260));
-  MatrixTween? _matrixTween;
+
+  // Parametric camera tween (the SDK has no MatrixTween): every camera this
+  // canvas produces decomposes exactly into zoom + bearing + world center,
+  // so animations interpolate the PARAMETERS (log-zoom, shortest-path
+  // bearing, linear center) and rebuild the matrix per tick.
+  _Cam? _camFrom;
+  _Cam? _camTo;
 
   @override
   void initState() {
@@ -171,10 +177,15 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
   }
 
   void _onAnimTick() {
-    final t = _matrixTween;
-    if (t == null) return;
+    final a = _camFrom;
+    final b = _camTo;
+    if (a == null || b == null || _viewport == Size.zero) return;
+    final t = Curves.easeOutCubic.transform(_anim.value);
+    final zoom = _lerpZoom(a.zoom, b.zoom, t);
+    final bearing = _lerpRad(a.bearing, b.bearing, t);
+    final wc = Offset.lerp(a.worldCenter, b.worldCenter, t)!;
     setState(() {
-      _matrix = t.transform(Curves.easeOutCubic.transform(_anim.value));
+      _matrix = _compose(zoom: zoom, bearing: bearing, worldCenter: wc);
     });
   }
 
@@ -270,7 +281,7 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
 
   Offset _worldAtCenter() {
     try {
-      final inv = _matrix.inverted();
+      final inv = Matrix4.zero()..copyInverse(_matrix);
       return MatrixUtils.transformPoint(
           inv, _viewport.center(Offset.zero));
     } catch (_) {
@@ -307,7 +318,8 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
 
   void _animateMatrix(Matrix4 target) {
     if (_viewport == Size.zero) return;
-    _matrixTween = MatrixTween(begin: _matrix, end: target);
+    _camFrom = _Cam.fromMatrix(_matrix, _viewport);
+    _camTo = _Cam.fromMatrix(target, _viewport);
     _anim.forward(from: 0);
   }
 
@@ -409,7 +421,7 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
   /// a reference point at that exact geographic position.
   void _onLongPressStart(LongPressStartDetails d) {
     try {
-      final inv = _matrix.inverted();
+      final inv = Matrix4.zero()..copyInverse(_matrix);
       final world = MatrixUtils.transformPoint(inv, d.localPosition);
       final proj = _proj;
       if (proj == null) return;
@@ -870,4 +882,42 @@ class _RipplePainter extends CustomPainter {
 double _lerpAngleDeg(double a, double b, double t) {
   final d = ((b - a) % 360 + 540) % 360 - 180;
   return (a + d * t + 360) % 360;
+}
+
+/// Shortest-path circular interpolation of two angles in radians.
+double _lerpRad(double a, double b, double t) {
+  var d = (b - a) % (2 * math.pi);
+  if (d > math.pi) d -= 2 * math.pi;
+  if (d < -math.pi) d += 2 * math.pi;
+  return a + d * t;
+}
+
+/// Geometric (log-space) zoom interpolation — perceptually linear, like
+/// tile-map zoom anims (flutter_map / Mapbox practice).
+double _lerpZoom(double from, double to, double t) =>
+    math.exp(math.log(from) + (math.log(to) - math.log(from)) * t);
+
+/// Camera parameter triple for the parametric tween. Every matrix this
+/// canvas produces (translate · rotate · scale · translate) decomposes
+/// exactly into (zoom, bearing, worldCenter), so animating the parameters
+/// then recomposing is exact at t=0 and t=1.
+class _Cam {
+  final double zoom;
+  final double bearing;
+  final Offset worldCenter;
+  const _Cam(this.zoom, this.bearing, this.worldCenter);
+
+  static _Cam fromMatrix(Matrix4 m, Size viewport) {
+    final st = m.storage;
+    final bearing = math.atan2(st[1], st[0]);
+    final zoom = m.getMaxScaleOnAxis();
+    var wc = Offset.zero;
+    try {
+      final inv = Matrix4.zero()..copyInverse(m);
+      wc = MatrixUtils.transformPoint(inv, viewport.center(Offset.zero));
+    } catch (_) {
+      // non-invertible (should never happen): fall back to origin
+    }
+    return _Cam(zoom, bearing, wc);
+  }
 }
