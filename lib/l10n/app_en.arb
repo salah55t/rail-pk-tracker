@@ -328,5 +328,25 @@
         "type": "int"
       }
     }
-  }
+  },
+  "orientNorth": "North up",
+  "orientTrain": "Train heading up",
+  "orientCompass": "Phone compass up",
+  "addRefPoint": "Add reference point",
+  "refPointName": "Reference point name",
+  "refPointSaved": "Reference point saved",
+  "refPointLimit": "Maximum: 100 reference points",
+  "refPoints": "Reference points",
+  "refPointsEmpty": "No points yet — long-press anywhere on the map to add one (even off the rail)",
+  "refPointDistance": "{km} km away",
+  "@refPointDistance": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "goToPoint": "Go to point",
+  "deletePoint": "Delete point",
+  "refPointDeleted": "Point deleted"
 }

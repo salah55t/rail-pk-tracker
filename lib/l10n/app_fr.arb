@@ -321,5 +321,25 @@
         "type": "int"
       }
     }
-  }
+  },
+  "orientNorth": "Nord en haut",
+  "orientTrain": "Direction du train en haut",
+  "orientCompass": "Téléphone (boussole) en haut",
+  "addRefPoint": "Ajouter un point de référence",
+  "refPointName": "Nom du point de référence",
+  "refPointSaved": "Point de référence enregistré",
+  "refPointLimit": "Maximum : 100 points de référence",
+  "refPoints": "Points de référence",
+  "refPointsEmpty": "Aucun point — appuyez longuement sur la carte pour en ajouter (même hors de la voie)",
+  "refPointDistance": "à {km} km",
+  "@refPointDistance": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "goToPoint": "Aller au point",
+  "deletePoint": "Supprimer le point",
+  "refPointDeleted": "Point supprimé"
 }

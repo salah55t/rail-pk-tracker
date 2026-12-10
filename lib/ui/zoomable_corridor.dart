@@ -1,26 +1,63 @@
 // ignore_for_file: deprecated_member_use
 
-/// Reusable zoomable corridor canvas shared by the main screen and the
-/// watch screen. Wraps [CorridorPainter] in an InteractiveViewer and feeds
-/// the live zoom factor back to the painter as `viewScale`, so the painter
-/// can keep text/dots at a constant on-screen size while the geometry
-/// spreads apart — labels never stay crowded at any zoom level.
+/// Professional map canvas (v1.3.8 "pro map") shared by the main screen and
+/// the watch screen. Built after the open-source state of the art:
 ///
-/// Extras:
-///  - the projection is computed ONCE per (corridor, viewport size) and
-///    shared with the painter, so the locate button can map a raw GPS fix
-///    to canvas space with the exact same fit the painter draws;
-///  - unbounded panning (infinite boundary margin) so an off-track GPS
-///    marker kilometres outside the rail can still be reached;
-///  - "show my position" + "full line" round buttons overlaid at the
-///    bottom-right corner.
+///  - flutter_map (fleaflet) gesture engine: a raw Matrix4 camera driven by
+///    a ScaleGestureRecognizer — one-finger pan, pinch zoom and TWO-FINGER
+///    ROTATE, all composed as pre-multiplied transforms around the gesture
+///    focal point (docs.fleaflet.dev "InteractionOptions", rotation flag).
+///  - OsmAnd orientation modes: North-is-up / Movement-direction /
+///    Compass-direction, with a manual two-finger rotation overriding the
+///    active mode until the compass button is tapped again
+///    (osmand.net/docs/user/map/interact-with-map).
+///  - Google-Maps label practice: text and pins are counter-rotated by the
+///    painter ([CorridorPainter.bearingRad]) so they never rotate with the
+///    map; the camera auto-follows the live dot in movement/compass modes
+///    and hands control back the moment the user drags.
+///  - Device compass via the flutter_compass plugin (heading 0-360°),
+///    circularly low-pass smoothed for a calm rotation.
+///
+/// Camera rules (all inherited from the v1.3.x canvas):
+///  - the projection is computed ONCE per (corridor, viewport) and shared
+///    with the painter, so buttons map GPS fixes with the exact same fit;
+///  - unbounded panning: an off-track GPS marker kilometres outside the
+///    rail stays reachable, and reference points dropped far off the rail
+///    (long-press anywhere) are reachable too;
+///  - "show my position" + "full line" + reference-point buttons overlaid
+///    bottom-right, the orientation compass top-right.
 library;
 
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show MatrixUtils;
+import 'package:flutter_compass/flutter_compass.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/corridor.dart';
+import '../services/waypoint_service.dart';
 import 'corridor_painter.dart';
+
+/// Map orientation modes (OsmAnd naming, Google-Maps behavior).
+enum MapOrientMode { north, train, compass }
+
+/// External handle for programmatic camera moves (the reference-point
+/// management sheet calls [centerOnLatLng] to fly to a saved pin).
+class MapViewController {
+  _ZoomableCorridorViewState? _state;
+  void _attach(_ZoomableCorridorViewState s) => _state = s;
+  void _detach(_ZoomableCorridorViewState s) {
+    if (identical(_state, s)) _state = null;
+  }
+
+  /// Centers the camera on a geographic point at [zoom] (keeps bearing).
+  void centerOnLatLng(double lat, double lon, {double zoom = 10}) {
+    _state?.centerOnLatLng(lat, lon, zoom: zoom);
+  }
+}
 
 class ZoomableCorridorView extends StatefulWidget {
   final CorridorData corridor;
@@ -31,20 +68,54 @@ class ZoomableCorridorView extends StatefulWidget {
   /// (portrait phone with a wide line). False forces the north-up view.
   final bool rotateToFit;
 
+  /// v1.3.8: user reference points rendered as amber pins (even far away
+  /// from the rail).
+  final List<RefPoint> waypoints;
+
+  /// Movement heading in degrees (course over ground) for the TRAIN
+  /// orientation mode. null keeps the current bearing (train stopped).
+  final double? trainHeadingDeg;
+
+  /// A LONG-PRESS on the map dropped a pin at this geographic position —
+  /// the host opens the naming dialog.
+  final void Function(double lat, double lon)? onAddWaypoint;
+
+  /// Opens the reference-points management sheet.
+  final VoidCallback? onManageWaypoints;
+
+  /// Optional controller for programmatic camera moves.
+  final MapViewController? controller;
+
   const ZoomableCorridorView({
     super.key,
     required this.corridor,
     required this.trains,
     required this.stationLabel,
     this.rotateToFit = true,
+    this.waypoints = const [],
+    this.trainHeadingDeg,
+    this.onAddWaypoint,
+    this.onManageWaypoints,
+    this.controller,
   });
 
   @override
   State<ZoomableCorridorView> createState() => _ZoomableCorridorViewState();
 }
 
-class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
-  final TransformationController _transform = TransformationController();
+class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
+    with SingleTickerProviderStateMixin {
+  /// Zoom limits: 1.0 = full-line fit view (unchanged legacy behavior),
+  /// 48 = 3x deeper than the old InteractiveViewer cap of 16 (user request:
+  /// "امكانية التقريب اكثر").
+  static const double _minScale = 1.0;
+  static const double _maxScale = 48.0;
+  static const _prefsKey = 'map_orient_mode';
+
+  /// The camera: screen = _matrix * world(canvas) coordinates. Full affine
+  /// translate + rotate + scale (the old InteractiveViewer only allowed
+  /// translate + scale).
+  Matrix4 _matrix = Matrix4.identity();
 
   /// Cached projection (per corridor + viewport size + rotation flag).
   CorridorProjection? _proj;
@@ -52,47 +123,340 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
   Size _projSize = Size.zero;
   bool _projRotated = false;
 
-  /// Viewport size captured from the last LayoutBuilder pass (used to
-  /// center a target point).
+  /// Viewport size captured from the last LayoutBuilder pass.
   Size _viewport = Size.zero;
 
-  /// Auto-center on the FIRST live GPS fix (only while the user has not
-  /// panned/zoomed yet — identity transform — so we never fight the
-  /// user's own navigation). Reset when the dot disappears (tracking
-  /// stopped) so a new session auto-centers again.
+  /// Auto-center on the FIRST live GPS fix (only while the camera is still
+  /// identity, i.e. the user has not navigated yet). Reset when the dot
+  /// disappears so a new session auto-centers again.
   bool _autoCentered = false;
+
+  // ---- gesture bookkeeping (flutter_map practice: deltas of the
+  // ---- cumulative ScaleUpdateDetails values between frames)
+  Offset _lastFocal = Offset.zero;
+  double _lastScale = 1.0;
+  double _lastRot = 0.0;
+  bool _gestureActive = false;
+  Offset? _doubleTapPos;
+
+  // ---- orientation state
+  MapOrientMode _mode = MapOrientMode.north;
+  bool _manualActive = false;
+  bool _followUser = false;
+  StreamSubscription<CompassEvent>? _compassSub;
+  double? _compassHeadingDeg; // low-pass smoothed device heading
+
+  late final AnimationController _anim = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 260));
+  MatrixTween? _matrixTween;
 
   @override
   void initState() {
     super.initState();
-    _transform.addListener(_onTransformChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant ZoomableCorridorView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!_autoCentered && widget.trains.isNotEmpty) {
-      _autoCentered = true;
-      if (_transform.value.isIdentity()) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _locate();
-        });
-      }
-    }
-    if (widget.trains.isEmpty) {
-      _autoCentered = false;
-    }
-  }
-
-  void _onTransformChanged() {
-    if (mounted) setState(() {}); // cheap repaint with the new zoom factor
+    _anim.addListener(_onAnimTick);
+    widget.controller?._attach(this);
+    _loadMode();
+    // Device compass (flutter_compass): heading 0-360°, ~30 Hz. The stream
+    // is cheap; events are only APPLIED in compass mode.
+    _compassSub = FlutterCompass.events?.listen(_onCompass);
   }
 
   @override
   void dispose() {
-    _transform.removeListener(_onTransformChanged);
-    _transform.dispose();
+    widget.controller?._detach(this);
+    _compassSub?.cancel();
+    _anim.removeListener(_onAnimTick);
+    _anim.dispose();
     super.dispose();
+  }
+
+  void _onAnimTick() {
+    final t = _matrixTween;
+    if (t == null) return;
+    setState(() {
+      _matrix = t.transform(Curves.easeOutCubic.transform(_anim.value));
+    });
+  }
+
+  Future<void> _loadMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final v = prefs.getInt(_prefsKey) ?? 0;
+      if (!mounted || v < 0 || v >= MapOrientMode.values.length) return;
+      setState(() => _mode = MapOrientMode.values[v]);
+    } catch (_) {
+      // non-fatal: default mode stays north
+    }
+  }
+
+  Future<void> _setMode(MapOrientMode m) async {
+    setState(() {
+      _mode = m;
+      _manualActive = false;
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_prefsKey, m.index);
+    } catch (_) {}
+    if (!mounted) return; // async gap above — never touch state after dispose
+    switch (m) {
+      case MapOrientMode.north:
+        _followUser = false;
+        _animateBearingTo(0);
+        break;
+      case MapOrientMode.train:
+        _followUser = true;
+        // Course over ground only — while the train is stopped there is no
+        // heading, so the current bearing is kept until movement resumes.
+        final h = widget.trainHeadingDeg;
+        if (h != null) _animateBearingTo(_thetaForHeadingDeg(h));
+        break;
+      case MapOrientMode.compass:
+        _followUser = true;
+        final h = _compassHeadingDeg;
+        if (h != null) _animateBearingTo(_thetaForHeadingDeg(h));
+        break;
+    }
+  }
+
+  /// Cycles north → train → compass → north (the orientation button).
+  void _cycleMode() {
+    switch (_mode) {
+      case MapOrientMode.north:
+        _setMode(MapOrientMode.train);
+        break;
+      case MapOrientMode.train:
+        _setMode(MapOrientMode.compass);
+        break;
+      case MapOrientMode.compass:
+        _setMode(MapOrientMode.north);
+        break;
+    }
+  }
+
+  void _onCompass(CompassEvent e) {
+    final h = e.heading;
+    if (h == null || h.isNaN) return;
+    // Circular low-pass: calms the magnetometer jitter (heading-sensor
+    // practice) without adding lag you can feel.
+    final prev = _compassHeadingDeg;
+    _compassHeadingDeg = prev == null ? h : _lerpAngleDeg(prev, h, 0.25);
+    if (_mode == MapOrientMode.compass &&
+        !_manualActive &&
+        !_gestureActive &&
+        mounted) {
+      _applyBearing(_thetaForHeadingDeg(_compassHeadingDeg!));
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Camera math
+  // ------------------------------------------------------------------
+
+  /// Current map bearing (radians, clockwise on screen) from the matrix.
+  double get _bearing {
+    final m = _matrix.storage;
+    return math.atan2(m[1], m[0]);
+  }
+
+  /// Geographic heading (deg, clockwise from north) -> camera rotation
+  /// (radians) so that direction points UP on screen under the current
+  /// projection (handles the 90° strip fit as well).
+  double _thetaForHeadingDeg(double h) {
+    final proj = _proj;
+    if (proj == null) return 0;
+    return -math.pi / 2 - proj.headingToCanvasAngle(h);
+  }
+
+  Offset _worldAtCenter() {
+    try {
+      final inv = _matrix.inverted();
+      return MatrixUtils.transformPoint(
+          inv, _viewport.center(Offset.zero));
+    } catch (_) {
+      return Offset.zero;
+    }
+  }
+
+  /// Builds the camera matrix: worldCenter maps to the viewport center at
+  /// [zoom] with [bearing] rotation.
+  Matrix4 _compose({
+    required double zoom,
+    required double bearing,
+    required Offset worldCenter,
+  }) {
+    return Matrix4.identity()
+      ..translate(_viewport.width / 2, _viewport.height / 2)
+      ..rotateZ(bearing)
+      ..scale(zoom)
+      ..translate(-worldCenter.dx, -worldCenter.dy);
+  }
+
+  void _setMatrix(Matrix4 m) {
+    setState(() => _matrix = m);
+  }
+
+  /// Instant bearing change keeping zoom + world center (compass stream).
+  void _applyBearing(double theta) {
+    if (_viewport == Size.zero || _proj == null) return;
+    final z =
+        _matrix.getMaxScaleOnAxis().clamp(_minScale, _maxScale).toDouble();
+    _setMatrix(
+        _compose(zoom: z, bearing: theta, worldCenter: _worldAtCenter()));
+  }
+
+  void _animateMatrix(Matrix4 target) {
+    if (_viewport == Size.zero) return;
+    _matrixTween = MatrixTween(begin: _matrix, end: target);
+    _anim.forward(from: 0);
+  }
+
+  /// Smooth "rotate in place" — keeps zoom + world center, animates bearing.
+  void _animateBearingTo(double theta) {
+    if (_viewport == Size.zero || _proj == null) return;
+    final z =
+        _matrix.getMaxScaleOnAxis().clamp(_minScale, _maxScale).toDouble();
+    _animateMatrix(
+        _compose(zoom: z, bearing: theta, worldCenter: _worldAtCenter()));
+  }
+
+  // ------------------------------------------------------------------
+  // Gestures
+  // ------------------------------------------------------------------
+
+  void _onScaleStart(ScaleStartDetails d) {
+    _anim.stop();
+    _gestureActive = true;
+    _lastFocal = d.localFocalPoint;
+    _lastScale = 1.0;
+    _lastRot = 0.0;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails d) {
+    final before = _matrix;
+    var next = before;
+
+    // 1) Pan by the focal-point delta (screen-space pre-multiplication).
+    final delta = d.localFocalPoint - _lastFocal;
+    if (delta != Offset.zero) {
+      next = Matrix4.translationValues(delta.dx, delta.dy, 0) * next;
+      // One-finger drag = the user navigating: hand control back from the
+      // auto-follow (Google-Maps behavior). Pinch/rotate keep following.
+      if (d.pointerCount == 1 && _followUser) {
+        _followUser = false;
+      }
+    }
+
+    // 2) Pinch zoom around the focal point (two fingers).
+    if (d.pointerCount >= 2 && d.scale > 0 && _lastScale > 0) {
+      final s = d.scale / _lastScale;
+      if (s != 1.0) {
+        final z = next.getMaxScaleOnAxis();
+        final z2 = (z * s).clamp(_minScale, _maxScale);
+        final eff = z > 0 ? z2 / z : 1.0;
+        final f = d.localFocalPoint;
+        next = (Matrix4.identity()
+              ..translate(f.dx, f.dy)
+              ..scale(eff)
+              ..translate(-f.dx, -f.dy)) *
+            next;
+      }
+    }
+
+    // 3) Two-finger rotation (flutter_map gesture engine practice).
+    //    A manual rotation overrides the train/compass modes until the
+    //    orientation button is tapped again (OsmAnd "manually rotated").
+    if (d.pointerCount >= 2) {
+      final dr = d.rotation - _lastRot;
+      if (dr.abs() > 0.0005) {
+        final f = d.localFocalPoint;
+        next = (Matrix4.identity()
+              ..translate(f.dx, f.dy)
+              ..rotateZ(dr)
+              ..translate(-f.dx, -f.dy)) *
+            next;
+        _manualActive = true;
+      }
+    }
+
+    _lastFocal = d.localFocalPoint;
+    _lastScale = d.scale;
+    _lastRot = d.rotation;
+    if (next != before) _setMatrix(next);
+  }
+
+  void _onScaleEnd(ScaleEndDetails d) {
+    _gestureActive = false;
+  }
+
+  void _onDoubleTapDown(TapDownDetails d) => _doubleTapPos = d.localPosition;
+
+  void _onDoubleTap() {
+    final f = _doubleTapPos ?? _viewport.center(Offset.zero);
+    final z = _matrix.getMaxScaleOnAxis();
+    if (z <= 0) return;
+    final z2 = (z * 1.7).clamp(_minScale, _maxScale);
+    if ((z2 - z).abs() < 0.001) return;
+    final target = (Matrix4.identity()
+          ..translate(f.dx, f.dy)
+          ..scale(z2 / z)
+          ..translate(-f.dx, -f.dy)) *
+        _matrix;
+    _animateMatrix(target);
+  }
+
+  /// Long-press anywhere (on the rail, beside it or kilometres away) drops
+  /// a reference point at that exact geographic position.
+  void _onLongPressStart(LongPressStartDetails d) {
+    try {
+      final inv = _matrix.inverted();
+      final world = MatrixUtils.transformPoint(inv, d.localPosition);
+      final proj = _proj;
+      if (proj == null) return;
+      final ll = proj.latLngOfPos(world);
+      if (ll == null) return;
+      widget.onAddWaypoint?.call(ll.$1, ll.$2);
+    } catch (_) {
+      // singular matrix / degenerate projection — ignore
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Camera moves (buttons / controller)
+  // ------------------------------------------------------------------
+
+  TrainDot? get _rawDot {
+    for (final t in widget.trains) {
+      if (t.rawLat != null && t.rawLon != null) return t;
+    }
+    return null;
+  }
+
+  void _locate() {
+    final t = _rawDot;
+    final proj = _proj;
+    if (t == null || proj == null || _viewport == Size.zero) return;
+    final target = proj.posOfLatLng(t.rawLat!, t.rawLon!);
+    final z = math
+        .max(_matrix.getMaxScaleOnAxis(), 5.0)
+        .clamp(_minScale, _maxScale)
+        .toDouble();
+    setState(() => _followUser = true);
+    _animateMatrix(_compose(zoom: z, bearing: _bearing, worldCenter: target));
+  }
+
+  void _resetView() {
+    setState(() => _followUser = false);
+    _animateMatrix(Matrix4.identity());
+  }
+
+  /// Public (via [MapViewController]): fly to a saved reference point.
+  void centerOnLatLng(double lat, double lon, {double zoom = 10}) {
+    final proj = _proj;
+    if (proj == null || _viewport == Size.zero) return;
+    final target = proj.posOfLatLng(lat, lon);
+    final z = zoom.clamp(_minScale, _maxScale).toDouble();
+    _animateMatrix(_compose(zoom: z, bearing: _bearing, worldCenter: target));
   }
 
   void _ensureProjection(Size size) {
@@ -114,18 +478,8 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
     _projRotated = widget.rotateToFit;
   }
 
-  /// First raw GPS fix among the train dots (the device's real position).
-  TrainDot? get _rawDot {
-    for (final t in widget.trains) {
-      if (t.rawLat != null && t.rawLon != null) return t;
-    }
-    return null;
-  }
-
-  /// Builds the live pulse overlay (Google-Maps-style ripple) anchored at
-  /// the current dot's screen position, when its fix is fresh. Rendered
-  /// OUTSIDE the InteractiveViewer child so the ripple never forces a
-  /// repaint of the heavy corridor painter.
+  /// Live pulse ripple anchored at the current dot's screen position
+  /// (through the FULL camera matrix — rotation included).
   Widget? _buildRipple() {
     TrainDot? pulse;
     for (final t in widget.trains) {
@@ -135,9 +489,7 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
       }
     }
     final proj = _proj;
-    if (pulse == null || proj == null || _viewport == Size.zero) {
-      return null;
-    }
+    if (pulse == null || proj == null || _viewport == Size.zero) return null;
     Offset? world;
     if (pulse.trusted) {
       world = proj.posOfPk(widget.corridor, pulse.pkM);
@@ -145,7 +497,7 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
       world = proj.posOfLatLng(pulse.rawLat!, pulse.rawLon!);
     }
     if (world == null) return null;
-    final screen = _worldToScreen(world);
+    final screen = MatrixUtils.transformPoint(_matrix, world);
     final color = pulse.color ??
         (pulse.trusted ? CorridorPainter.neonRed : CorridorPainter.youBlue);
     return Positioned(
@@ -159,47 +511,65 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
     );
   }
 
-  /// Maps a corridor-canvas point to viewport coordinates through the
-  /// current InteractiveViewer transform. The viewer matrix is always
-  /// translate+scale (no rotation), so a manual column-major multiply is
-  /// exact and avoids extra imports:
-  ///   x' = m[0]·x + m[4]·y + m[12]
-  ///   y' = m[1]·x + m[5]·y + m[13]
-  Offset _worldToScreen(Offset world) {
-    final m = _transform.value;
-    return Offset(
-      m[0] * world.dx + m[4] * world.dy + m[12],
-      m[1] * world.dx + m[5] * world.dy + m[13],
-    );
-  }
+  @override
+  void didUpdateWidget(covariant ZoomableCorridorView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Strip-view toggle: the projection re-fits, so reset the camera.
+    if (oldWidget.rotateToFit != widget.rotateToFit) {
+      _proj = null;
+      _matrix = Matrix4.identity();
+      _manualActive = false;
+    }
+    if (!_autoCentered && widget.trains.isNotEmpty) {
+      _autoCentered = true;
+      if (_matrix.isIdentity()) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _locate();
+        });
+      }
+    }
+    if (widget.trains.isEmpty) {
+      _autoCentered = false;
+    }
 
-  void _locate() {
-    final t = _rawDot;
-    final proj = _proj;
-    if (t == null || proj == null || _viewport == Size.zero) return;
-    final target = proj.posOfLatLng(t.rawLat!, t.rawLon!);
-    _animateTo(target, 5.0);
-  }
+    // Auto-follow (Google-Maps navigation): in train/compass modes the
+    // camera sticks to the live dot unless the user is dragging.
+    if (_followUser &&
+        !_gestureActive &&
+        !_manualActive &&
+        _mode != MapOrientMode.north &&
+        _anim.status != AnimationStatus.forward &&
+        _proj != null &&
+        _viewport != Size.zero) {
+      final t = _rawDot;
+      if (t?.rawLat != null) {
+        final world = _proj!.posOfLatLng(t!.rawLat!, t.rawLon!);
+        final screen = MatrixUtils.transformPoint(_matrix, world);
+        if ((screen - _viewport.center(Offset.zero)).distance > 12) {
+          final z = _matrix
+              .getMaxScaleOnAxis()
+              .clamp(_minScale, _maxScale)
+              .toDouble();
+          _animateMatrix(
+              _compose(zoom: z, bearing: _bearing, worldCenter: world));
+        }
+      }
+    }
 
-  void _resetView() {
-    _transform.value = Matrix4.identity();
-  }
-
-  /// Builds a transform that centers [target] on the viewport at [zoom] and
-  /// applies it immediately (instant jump — always reliable).
-  void _animateTo(Offset target, double zoom) {
-    final z = zoom.clamp(1.0, 16.0).toDouble();
-    final m = Matrix4.identity()
-      ..translate(_viewport.width / 2, _viewport.height / 2)
-      ..scale(z)
-      ..translate(-target.dx, -target.dy);
-    _transform.value = m;
+    // Train-mode bearing: rotate with the course over ground (1 Hz).
+    if (_mode == MapOrientMode.train &&
+        !_manualActive &&
+        !_gestureActive &&
+        widget.trainHeadingDeg != null &&
+        widget.trainHeadingDeg != oldWidget.trainHeadingDeg) {
+      _animateBearingTo(_thetaForHeadingDeg(widget.trainHeadingDeg!));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final viewScale = _transform.value.getMaxScaleOnAxis();
+    final viewScale = _matrix.getMaxScaleOnAxis();
     final hasRaw = _rawDot != null;
     return LayoutBuilder(builder: (context, constraints) {
       final size = constraints.biggest;
@@ -208,32 +578,74 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
       final ripple = _buildRipple();
       return Stack(
         children: [
-          InteractiveViewer(
-            transformationController: _transform,
-            // Unbounded panning: an off-track GPS marker kilometres outside
-            // the rail stays reachable by panning.
-            boundaryMargin: const EdgeInsets.all(double.infinity),
-            maxScale: 16,
-            minScale: 1.0,
-            child: CustomPaint(
-              size: size,
-              painter: CorridorPainter(
-                corridor: widget.corridor,
-                trains: widget.trains,
-                stationLabel: widget.stationLabel,
-                viewScale: viewScale,
-                rotateToFit: widget.rotateToFit,
-                proj: _proj,
+          // The live map canvas: full-affine camera (pan + pinch + rotate).
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onScaleStart: _onScaleStart,
+            onScaleUpdate: _onScaleUpdate,
+            onScaleEnd: _onScaleEnd,
+            onDoubleTapDown: _onDoubleTapDown,
+            onDoubleTap: _onDoubleTap,
+            onLongPressStart: _onLongPressStart,
+            child: Transform(
+              transform: _matrix,
+              child: CustomPaint(
+                size: size,
+                painter: CorridorPainter(
+                  corridor: widget.corridor,
+                  trains: widget.trains,
+                  stationLabel: widget.stationLabel,
+                  viewScale: viewScale,
+                  rotateToFit: widget.rotateToFit,
+                  proj: _proj,
+                  waypoints: widget.waypoints,
+                  bearingRad: _bearing,
+                ),
               ),
             ),
           ),
           if (ripple != null) ripple,
+          // Orientation compass (top-right, Google-Maps placement).
+          Positioned(
+            top: 10,
+            right: 12,
+            child: _OrientButton(
+              mode: _mode,
+              manual: _manualActive,
+              bearingRad: _bearing,
+              tooltip: _manualActive
+                  ? (l?.orientNorth ?? 'North up')
+                  : switch (_mode) {
+                      MapOrientMode.north => l?.orientNorth ?? 'North up',
+                      MapOrientMode.train => l?.orientTrain ?? 'Train heading up',
+                      MapOrientMode.compass =>
+                        l?.orientCompass ?? 'Phone compass up',
+                    },
+              onTap: () {
+                if (_manualActive) {
+                  _setMode(MapOrientMode.north);
+                } else {
+                  _cycleMode();
+                }
+              },
+            ),
+          ),
           Positioned(
             bottom: 12,
             right: 12,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // Reference points manager (v1.3.8).
+                _RoundBtn(
+                  icon: Icons.place,
+                  tooltip: l?.refPoints ?? 'Reference points',
+                  iconColor: widget.waypoints.isEmpty
+                      ? Colors.white70
+                      : const Color(0xFFFFC107),
+                  onTap: widget.onManageWaypoints,
+                ),
+                const SizedBox(height: 10),
                 if (hasRaw)
                   _RoundBtn(
                     icon: Icons.my_location,
@@ -257,17 +669,116 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView> {
   }
 }
 
+/// Orientation button (Google-Maps compass): a rotating needle whenever the
+/// map is manually rotated (tap = back to north), otherwise the mode icon.
+class _OrientButton extends StatelessWidget {
+  final MapOrientMode mode;
+  final bool manual;
+  final double bearingRad;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _OrientButton({
+    required this.mode,
+    required this.manual,
+    required this.bearingRad,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final rotated = manual || bearingRad.abs() > 0.02;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.black.withValues(alpha: 0.55),
+        shape: const CircleBorder(
+            side: BorderSide(color: Colors.white24, width: 1)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 42,
+            height: 42,
+            child: Center(
+              child: rotated
+                  ? CustomPaint(
+                      size: const Size(26, 26),
+                      painter: _NeedlePainter(rotation: -bearingRad),
+                    )
+                  : Icon(
+                      switch (mode) {
+                        MapOrientMode.north => Icons.explore,
+                        MapOrientMode.train => Icons.train,
+                        MapOrientMode.compass => Icons.navigation,
+                      },
+                      size: 22,
+                      color: switch (mode) {
+                        MapOrientMode.north => Colors.white70,
+                        MapOrientMode.train => CorridorPainter.neonGreen,
+                        MapOrientMode.compass => CorridorPainter.youBlue,
+                      },
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compass needle: red half points at map-north on screen (rotation is
+/// applied by the painter), gray half the south tip.
+class _NeedlePainter extends CustomPainter {
+  final double rotation;
+  _NeedlePainter({required this.rotation});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2 - 2;
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(rotation);
+    final north = Path()
+      ..moveTo(0, -r)
+      ..lineTo(r * 0.42, 0)
+      ..lineTo(-r * 0.42, 0)
+      ..close();
+    final south = Path()
+      ..moveTo(0, r)
+      ..lineTo(r * 0.42, 0)
+      ..lineTo(-r * 0.42, 0)
+      ..close();
+    canvas.drawPath(north, Paint()..color = CorridorPainter.neonRed);
+    canvas.drawPath(south, Paint()..color = Colors.white60);
+    canvas.drawCircle(
+        Offset.zero,
+        2.4,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _NeedlePainter old) =>
+      old.rotation != rotation;
+}
+
 class _RoundBtn extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final Color iconColor;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _RoundBtn({
     required this.icon,
     required this.tooltip,
     required this.iconColor,
-    required this.onTap,
+    this.onTap,
   });
 
   @override
@@ -353,4 +864,10 @@ class _RipplePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RipplePainter old) =>
       old.t != t || old.color != color;
+}
+
+/// Shortest-path circular interpolation of two angles in degrees.
+double _lerpAngleDeg(double a, double b, double t) {
+  final d = ((b - a) % 360 + 540) % 360 - 180;
+  return (a + d * t + 360) % 360;
 }

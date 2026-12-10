@@ -57,6 +57,10 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   bool _starting = false;
   bool _alertOpen = false;
 
+  /// v1.3.8 "pro map": programmatic camera handle (fly to a reference
+  /// point from the management sheet).
+  final MapViewController _mapCtrl = MapViewController();
+
   /// v1.3.7: tracking auto-starts on every app open (permissions are
   /// requested first). Guarded so a hot-restart/rebuild never re-triggers it.
   bool _autoStartDone = false;
@@ -474,6 +478,10 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     // the paint phase)
     final labels = {for (final s in corridor.stations) s: _labelFor(s)};
     final l = AppLocalizations.of(context)!;
+    // v1.3.8 "pro map": live reference points + movement heading for the
+    // train-up orientation mode.
+    final waypoints = ref.watch(waypointsProvider).points;
+    final trainHeadingDeg = (snap?['headingDeg'] as num?)?.toDouble();
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -497,12 +505,17 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
             ],
           ),
         ),
-        // Layer 2 — the live zoomable corridor canvas.
+        // Layer 2 — the live zoomable/rotatable corridor canvas.
         ZoomableCorridorView(
           corridor: corridor,
           trains: trains,
           stationLabel: (s) => labels[s] ?? s.name,
           rotateToFit: _stripView,
+          waypoints: waypoints,
+          trainHeadingDeg: trainHeadingDeg,
+          onAddWaypoint: _showAddPointDialog,
+          onManageWaypoints: _showWaypointsSheet,
+          controller: _mapCtrl,
         ),
         // Layer 3 — TOP-LEFT station panel: current station, next station
         // and the estimated time of arrival to it (moved to the top of the
@@ -678,6 +691,180 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     if (code == 'ar') return s.nameAr.isNotEmpty ? s.nameAr : s.name;
     return s.name;
   }
+
+  // ------------------------------------------------------------------
+  // v1.3.8 "pro map" — reference points (long-press pins, even off-rail)
+  // ------------------------------------------------------------------
+
+  /// Long-press on the map dropped a pin at (lat, lon): asks for a name and
+  /// saves it (offline SharedPreferences). Empty name -> nothing saved.
+  Future<void> _showAddPointDialog(double lat, double lon) async {
+    final l = AppLocalizations.of(context)!;
+    final ctl = TextEditingController();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF101010),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+                color: CorridorPainter.neonGreen.withValues(alpha: 0.5))),
+        title: Text(l.addRefPoint),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: ctl,
+            autofocus: true,
+            maxLength: 40,
+            style: const TextStyle(color: Colors.white),
+            decoration: InputDecoration(
+              hintText: l.refPointName,
+              hintStyle: TextStyle(color: Colors.grey.shade600),
+              counterStyle: TextStyle(color: Colors.grey.shade600, fontSize: 10),
+              prefixIcon:
+                  const Icon(Icons.place, color: Color(0xFFFFC107), size: 20),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}',
+              style: const TextStyle(
+                  fontSize: 11, fontFamily: 'monospace', color: Colors.white54),
+            ),
+          ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(l.cancel)),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(l.save)),
+        ],
+      ),
+    );
+    if (saved != true) return;
+    final name = ctl.text.trim();
+    if (name.isEmpty) return;
+    final wp = ref.read(waypointsProvider.notifier).add(name, lat, lon);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(wp != null ? l.refPointSaved : l.refPointLimit)));
+  }
+
+  /// Reference-points management sheet: distance from the live position,
+  /// fly-to and delete for every saved pin.
+  Future<void> _showWaypointsSheet() async {
+    final l = AppLocalizations.of(context)!;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF0C0C0C),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) {
+        // Consumer: the sheet rebuilds live when a point is deleted/added.
+        return Consumer(builder: (ctx, sheetRef, _) {
+          final wps = sheetRef.watch(waypointsProvider).points;
+          final snap = sheetRef.watch(snapStateProvider).asData?.value;
+          final fixLat = snap?['raw_lat'] as double?;
+          final fixLon = snap?['raw_lon'] as double?;
+          return SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                child: Row(children: [
+                  const Icon(Icons.place, color: Color(0xFFFFC107), size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: Text(l.refPoints,
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold))),
+                  Text('${wps.length}',
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                ]),
+              ),
+              const Divider(height: 1, color: Colors.white12),
+              if (wps.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(l.refPointsEmpty,
+                      textAlign: TextAlign.center,
+                      style:
+                          TextStyle(fontSize: 13, color: Colors.grey.shade500)),
+                )
+              else
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    itemCount: wps.length,
+                    itemBuilder: (ctx, i) {
+                      final w = wps[i];
+                      final hasFix = fixLat != null && fixLon != null;
+                      final km = hasFix
+                          ? w.distanceToM(fixLat, fixLon) / 1000.0
+                          : null;
+                      final kmStr = km == null
+                          ? null
+                          : (km < 0.1
+                              ? km.toStringAsFixed(2)
+                              : km.toStringAsFixed(1));
+                      return ListTile(
+                        leading: const Icon(Icons.place,
+                            color: Color(0xFFFFC107), size: 22),
+                        title: Text(w.name,
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(
+                          '${w.lat.toStringAsFixed(5)}, ${w.lon.toStringAsFixed(5)}'
+                          '${kmStr != null ? ' · ${l.refPointDistance(kmStr)}' : ''}',
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontFamily: 'monospace',
+                              color: Colors.white54),
+                        ),
+                        trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: l.goToPoint,
+                                icon: const Icon(Icons.near_me,
+                                    color: CorridorPainter.youBlue, size: 20),
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  _mapCtrl.centerOnLatLng(w.lat, w.lon,
+                                      zoom: 12);
+                                },
+                              ),
+                              IconButton(
+                                tooltip: l.deletePoint,
+                                icon: const Icon(Icons.delete_outline,
+                                    color: CorridorPainter.neonRed, size: 20),
+                                onPressed: () {
+                                  sheetRef
+                                      .read(waypointsProvider.notifier)
+                                      .remove(w.id);
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                            content:
+                                                Text(l.refPointDeleted)));
+                                  }
+                                },
+                              ),
+                            ]),
+                      );
+                    },
+                  ),
+                ),
+            ]),
+          );
+        });
+      },
+    );
+  }
+
 
   Widget _buildHud(AppLocalizations l, Map<String, dynamic>? snap,
       _GpsVisual gps, AppSettings settings, ArrivalAlarmService alarmSvc) {

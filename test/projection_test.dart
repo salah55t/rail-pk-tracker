@@ -98,4 +98,34 @@ void main() {
       expect((raw - snapped).distance, lessThan(10.0));
     });
   });
+
+  group('CorridorProjection inverse mapping (v1.3.8 long-press pins)', () {
+    test('latLngOfPos round-trips posOfLatLng — strip projection', () {
+      final proj = CorridorProjection.build(
+          c, const Size(400, 900), 46, const []);
+      expect(proj.rotated, isTrue);
+      for (final st in c.stations) {
+        final canvas = proj.posOfLatLng(st.lat, st.lon);
+        final back = proj.latLngOfPos(canvas);
+        expect(back, isNotNull);
+        final (lat, lon) = back!;
+        expect(lat, closeTo(st.lat, 1e-6), reason: st.name);
+        expect(lon, closeTo(st.lon, 1e-6), reason: st.name);
+      }
+    });
+
+    test('latLngOfPos round-trips posOfLatLng — north-up projection', () {
+      final proj = CorridorProjection.build(
+          c, const Size(900, 400), 46, const [],
+          rotateToFit: false);
+      expect(proj.rotated, isFalse);
+      // A point FAR OFF the rail (a reference pin kilometres away) must map
+      // back to the same coordinates — the whole point of the inverse.
+      const lat = 36.90, lon = 2.90; // ~30 km south of the corridor start
+      final canvas = proj.posOfLatLng(lat, lon);
+      final back = proj.latLngOfPos(canvas)!;
+      expect(back.$1, closeTo(lat, 1e-6));
+      expect(back.$2, closeTo(lon, 1e-6));
+    });
+  });
 }

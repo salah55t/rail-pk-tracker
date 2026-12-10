@@ -21,9 +21,11 @@ library;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../models/corridor.dart';
+import '../services/waypoint_service.dart';
 
 /// One train position to render. The MAIN location marker is always drawn
 /// at the RAW GPS position — the user's exact location, NOT necessarily on
@@ -132,6 +134,22 @@ class CorridorProjection {
     final cx = (size.width - _bbox.width * scale) / 2 - _bbox.left * scale;
     final cy = (size.height - _bbox.height * scale) / 2 - _bbox.top * scale;
     return Offset(raw.dx * scale + cx, raw.dy * scale + cy);
+  }
+
+  /// Inverse of [posOfLatLng] (v1.3.8 "pro map"): canvas position ->
+  /// (lat, lon). Powers the LONG-PRESS reference-point drop: any point on
+  /// the canvas — on the rail, beside it or far away — maps back to its
+  /// real geographic coordinates. Returns null on a degenerate projection.
+  (double, double)? latLngOfPos(Offset p) {
+    if (scale <= 0 || size.width <= 0 || size.height <= 0) return null;
+    final cx = (size.width - _bbox.width * scale) / 2 - _bbox.left * scale;
+    final cy = (size.height - _bbox.height * scale) / 2 - _bbox.top * scale;
+    var raw = Offset((p.dx - cx) / scale, (p.dy - cy) / scale);
+    // Undo the optional 90° strip rotation (its own inverse transpose).
+    if (rotated) raw = Offset(raw.dy, -raw.dx);
+    final lon = _originLonLat.dx + raw.dx / _kx;
+    final lat = _originLonLat.dy - raw.dy / _ky;
+    return (lat, lon);
   }
 
   /// Canvas position of a chainage, interpolating on the pre-projected line.
@@ -327,6 +345,17 @@ class CorridorPainter extends CustomPainter {
   final bool showStationNames;
   final bool showPkTicks;
 
+  /// v1.3.8 "pro map": user reference points (long-press pins). Drawn at
+  /// their raw lat/lon so a point stays pinned to its real-world position
+  /// even far outside the rail.
+  final List<RefPoint> waypoints;
+
+  /// v1.3.8: current map rotation (radians, clockwise on screen). Text
+  /// labels and pins are COUNTER-ROTATED around their anchors so they stay
+  /// screen-horizontal while the map rotates — the Google-Maps / flutter_map
+  /// label practice (labels must never rotate with the map).
+  final double bearingRad;
+
   CorridorPainter({
     required this.corridor,
     required this.trains,
@@ -337,6 +366,8 @@ class CorridorPainter extends CustomPainter {
     this.labelFontSize = 13,
     this.showStationNames = true,
     this.showPkTicks = true,
+    this.waypoints = const [],
+    this.bearingRad = 0,
   });
 
   static const Color neonGreen = Color(0xFF39FF14);
@@ -371,37 +402,68 @@ class CorridorPainter extends CustomPainter {
     _paintRail(canvas, p, corridor);
     if (showPkTicks) _paintPkTicks(canvas, p, corridor);
     if (showStationNames) _paintStations(canvas, p);
+    if (waypoints.isNotEmpty) _paintWaypoints(canvas, p);
     _paintTrains(canvas, p, corridor);
+  }
+
+  /// Paints [tp] with its top-left at [topLeft] (world canvas coordinates)
+  /// counter-rotated by the map bearing around [anchor], so the text stays
+  /// screen-horizontal while the map rotates (Google-Maps label practice).
+  /// The offset between anchor and text keeps rotating WITH the map, so a
+  /// label placed "above" its station stays above it at any bearing.
+  void _paintUpright(
+      Canvas canvas, Offset anchor, Offset topLeft, TextPainter tp) {
+    if (bearingRad == 0) {
+      tp.paint(canvas, topLeft);
+      return;
+    }
+    canvas.save();
+    canvas.translate(anchor.dx, anchor.dy);
+    canvas.rotate(-bearingRad);
+    canvas.translate(-anchor.dx, -anchor.dy);
+    tp.paint(canvas, topLeft);
+    canvas.restore();
   }
 
   void _paintRail(
       Canvas canvas, CorridorProjection proj, CorridorData c) {
-    final vs = viewScale.clamp(1.0, 32.0).toDouble();
-    // Zoom-reactive thickness (user request: the rail reads THICKER when
-    // zooming in). Geometry is drawn in world units so it already scales
-    // linearly with the InteractiveViewer zoom; [boost] adds a gentle
-    // super-linear growth (capped at 2.2×) so the band stays bold but
-    // tasteful at extreme zooms.
-    final boost = (1.0 + (vs - 1) * 0.09).clamp(1.0, 2.2).toDouble();
+    final vs = viewScale.clamp(1.0, 48.0).toDouble();
+    // Zoom-reactive thickness (v1.3.8, user request: the band reads BOLDER
+    // while zooming in). Geometry is drawn in world units so it already
+    // scales linearly with the zoom; the boost adds sqrt-growth (capped at
+    // 3.4x) so the band stays bold at deep zoom without drowning the labels.
+    final boost = (1.0 + 0.35 * math.sqrt(vs - 1)).clamp(1.0, 3.4).toDouble();
     final path = Path()..addPolygon(proj.line, false);
 
+    // Dark casing under the glow (OSM railway-casing practice): a crisp
+    // dark outline that keeps the neon band defined against the black
+    // canvas at every zoom level.
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = const Color(0xFF051206).withValues(alpha: 0.9)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5.6 * boost
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
     canvas.drawPath(
       path,
       Paint()
         ..color = neonGreen.withValues(alpha: 0.20)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 15 * boost
+        ..strokeWidth = 19 * boost
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
         ..maskFilter =
-            ui.MaskFilter.blur(ui.BlurStyle.normal, 14 * boost),
+            ui.MaskFilter.blur(ui.BlurStyle.normal, 16 * boost),
     );
     canvas.drawPath(
       path,
       Paint()
         ..color = neonGreen.withValues(alpha: 0.45)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 8.5 * boost
+        ..strokeWidth = 11 * boost
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
         ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, 5 * boost),
@@ -411,7 +473,7 @@ class CorridorPainter extends CustomPainter {
       Paint()
         ..color = neonGreen
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0 * boost
+        ..strokeWidth = 4.0 * boost
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
@@ -426,7 +488,7 @@ class CorridorPainter extends CustomPainter {
   void _paintDirectionChevrons(Canvas canvas, CorridorProjection proj,
       CorridorData c, double vs, double boost) {
     if (proj.scale <= 0) return;
-    final coreW = 3.0 * boost;
+    final coreW = 4.0 * boost;
     final chevW = coreW * 1.35 + 2.5; // world units — grows with the band
     final spacingScreen = math.max(96.0, chevW * vs * 2.4);
     final spacingM = spacingScreen / (proj.scale * vs);
@@ -460,7 +522,7 @@ class CorridorPainter extends CustomPainter {
   }
 
   void _paintPkTicks(Canvas canvas, CorridorProjection proj, CorridorData c) {
-    final vs = viewScale.clamp(1.0, 32.0).toDouble();
+    final vs = viewScale.clamp(1.0, 48.0).toDouble();
     // Pick a tick step so ticks stay readable on screen: at least ~110 px
     // apart after zoom (world scale × zoom).
     final pxPerKm = proj.scale * 1000 * vs;
@@ -491,12 +553,16 @@ class CorridorPainter extends CustomPainter {
                 fontFamily: 'monospace')),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, p.translate(-tp.width / 2, -tickLen - 3.0 / vs - tp.height));
+      _paintUpright(
+          canvas,
+          p,
+          p.translate(-tp.width / 2, -tickLen - 3.0 / vs - tp.height),
+          tp);
     }
   }
 
   void _paintStations(Canvas canvas, CorridorProjection proj) {
-    final vs = viewScale.clamp(1.0, 32.0).toDouble();
+    final vs = viewScale.clamp(1.0, 48.0).toDouble();
     final n = math.min(corridor.stations.length, proj.stations.length);
     // Greedy collision culling: place labels in PK order, trying a few
     // offsets per station; skip the text (keep the dot) when nothing fits.
@@ -597,14 +663,83 @@ class CorridorPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
         maxLines: 1,
       )..layout(maxWidth: 190 / vs);
-      halo.paint(canvas, Offset(dx, chosenTop));
-      tp.paint(canvas, Offset(dx, chosenTop));
+      _paintUpright(canvas, p, Offset(dx, chosenTop), halo);
+      _paintUpright(canvas, p, Offset(dx, chosenTop), tp);
+    }
+  }
+
+  /// v1.3.8 "pro map": user reference points — amber map-pin teardrops
+  /// with an upright haloed name label. The PIN is kept upright by
+  /// counter-rotating it with the map bearing (a pin always points DOWN at
+  /// its exact spot, whatever the bearing); the label uses [_paintUpright].
+  void _paintWaypoints(Canvas canvas, CorridorProjection proj) {
+    final vs = viewScale.clamp(1.0, 48.0).toDouble();
+    const pinColor = Color(0xFFFFC107); // amber — distinct from rail/dots
+    const holeColor = Color(0xFF241A00);
+    for (final w in waypoints) {
+      final tip = proj.posOfLatLng(w.lat, w.lon);
+      final r = 6.0 / vs;
+      final pinH = 14.0 / vs;
+      final head = Offset(tip.dx, tip.dy - pinH);
+
+      canvas.save();
+      if (bearingRad != 0) {
+        canvas.translate(tip.dx, tip.dy);
+        canvas.rotate(-bearingRad);
+        canvas.translate(-tip.dx, -tip.dy);
+      }
+      // Teardrop: tail triangle + head circle + dark hole + light ring.
+      canvas.drawPath(
+        Path()
+          ..moveTo(tip.dx, tip.dy)
+          ..lineTo(head.dx - r * 0.68, head.dy + r * 0.68)
+          ..lineTo(head.dx + r * 0.68, head.dy + r * 0.68)
+          ..close(),
+        Paint()..color = pinColor,
+      );
+      canvas.drawCircle(head, r, Paint()..color = pinColor);
+      canvas.drawCircle(
+          head,
+          r,
+          Paint()
+            ..color = Colors.white.withValues(alpha: 0.9)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.3 / vs);
+      canvas.drawCircle(head, r * 0.42, Paint()..color = holeColor);
+      canvas.restore();
+
+      final style = TextStyle(
+          fontSize: labelFontSize / vs,
+          fontWeight: FontWeight.w700,
+          height: 1.15,
+          color: pinColor);
+      final tp = TextPainter(
+        text: TextSpan(text: w.name, style: style),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout(maxWidth: 190 / vs);
+      final halo = TextPainter(
+        text: TextSpan(
+            text: w.name,
+            style: style.copyWith(
+                foreground: Paint()
+                  ..color = Colors.black.withValues(alpha: 0.85)
+                  ..strokeWidth = 2.6 / vs
+                  ..style = PaintingStyle.stroke
+                  ..strokeJoin = StrokeJoin.round)),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout(maxWidth: 190 / vs);
+      final topLeft = Offset(
+          tip.dx - tp.width / 2, head.dy - r - 3.0 / vs - tp.height);
+      _paintUpright(canvas, tip, topLeft, halo);
+      _paintUpright(canvas, tip, topLeft, tp);
     }
   }
 
   void _paintTrains(
       Canvas canvas, CorridorProjection proj, CorridorData c) {
-    final vs = viewScale.clamp(1.0, 32.0).toDouble();
+    final vs = viewScale.clamp(1.0, 48.0).toDouble();
     final viewRect = Offset.zero & proj.size;
     const edgeMargin = 18.0;
     for (final t in trains) {
@@ -779,8 +914,8 @@ class CorridorPainter extends CustomPainter {
           textDirection: TextDirection.ltr,
         )..layout();
         final lp = p.translate(-tp.width / 2, -tp.height - 18 / vs);
-        halo.paint(canvas, lp);
-        tp.paint(canvas, lp);
+        _paintUpright(canvas, p, lp, halo);
+        _paintUpright(canvas, p, lp, tp);
       }
     }
   }
@@ -923,6 +1058,8 @@ class CorridorPainter extends CustomPainter {
         old.proj != proj ||
         old.labelFontSize != labelFontSize ||
         old.showStationNames != showStationNames ||
-        old.showPkTicks != showPkTicks;
+        old.showPkTicks != showPkTicks ||
+        old.bearingRad != bearingRad ||
+        !listEquals(old.waypoints, waypoints);
   }
 }

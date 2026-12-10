@@ -4,6 +4,7 @@ import '../models/corridor.dart';
 import '../services/arrival_alarm_service.dart';
 import '../services/settings_service.dart';
 import '../services/tracking_controller.dart';
+import '../services/waypoint_service.dart';
 
 /// Riverpod wiring for the main isolate (tracking runs here too — no
 /// background-service isolate since the crash fix).
@@ -18,6 +19,15 @@ final appSettingsProvider = Provider<AppSettings>((ref) {
 
 final corridorProvider = FutureProvider<CorridorData>((ref) async {
   return CorridorData.loadFromAssets();
+});
+
+/// User reference points (v1.3.8 "pro map"): long-press pins, persisted
+/// offline. Loads lazily on first watch. Riverpod disposes the
+/// ChangeNotifier automatically when the provider is destroyed.
+final waypointsProvider = ChangeNotifierProvider<WaypointService>((ref) {
+  final svc = WaypointService();
+  svc.load();
+  return svc;
 });
 
 final trackingControllerProvider =

@@ -321,5 +321,25 @@
         "type": "int"
       }
     }
-  }
+  },
+  "orientNorth": "الشمال للأعلى",
+  "orientTrain": "اتجاه القطار للأعلى",
+  "orientCompass": "اتجاه الهاتف (البوصلة) للأعلى",
+  "addRefPoint": "إضافة نقطة مرجعية",
+  "refPointName": "اسم النقطة المرجعية",
+  "refPointSaved": "تم حفظ النقطة المرجعية",
+  "refPointLimit": "الحد الأقصى: 100 نقطة مرجعية",
+  "refPoints": "النقاط المرجعية",
+  "refPointsEmpty": "لا توجد نقاط بعد — اضغط مطولاً على الخريطة لإضافة نقطة مرجعية (حتى خارج السكة)",
+  "refPointDistance": "على بُعد {km} كم",
+  "@refPointDistance": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "goToPoint": "الانتقال إلى النقطة",
+  "deletePoint": "حذف النقطة",
+  "refPointDeleted": "تم حذف النقطة"
 }
