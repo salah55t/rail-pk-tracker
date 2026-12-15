@@ -90,8 +90,7 @@ class TrackingService : Service() {
                         // Per-index GnssStatus API (available since API 24 —
                         // GnssStatus.getSatellite/GnssSatellite needs API 30).
                         for (i in 0 until status.satelliteCount) {
-                            @Suppress("DEPRECATION")
-                            if (status.getCn0DbHz(i) > 0 || status.getSnr(i) > 0) inView++
+                            if (status.getCn0DbHz(i) > 0) inView++
                             if (status.usedInFix(i)) used++
                         }
                         satsUsed = used
