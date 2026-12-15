@@ -281,6 +281,25 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get approxLocation => 'Position approximative (réseau) — connexion aux satellites…';
+
+  @override
+  String acqSearching(int n) {
+    return 'Recherche des satellites… ($n s)';
+  }
+
+  @override
+  String acqSats(String counts) {
+    return 'Satellites visibles/utilisés: $counts';
+  }
+
+  @override
+  String get acqTipCold => 'Le premier verrouillage peut prendre 1–2 min — gardez le téléphone immobile sous un ciel dégagé (internet actif accélère).';
+
+  @override
+  String get acqTipPoorSky => 'Très peu de satellites visibles — ciel obstrué. Sortez à découvert, loin des bâtiments et des vitres.';
+
+  @override
+  String get acqTipAgps => 'Satellites visibles mais sans verrouillage — activez les données/Wi-Fi pour l’A-GPS et restez immobile.';
   String get gpsAcquiring => 'Acquisition GPS…';
 
   @override

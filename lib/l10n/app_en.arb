@@ -349,5 +349,24 @@
   "goToPoint": "Go to point",
   "deletePoint": "Delete point",
   "refPointDeleted": "Point deleted",
-  "approxLocation": "Approximate position (network) — connecting to satellites…"
+  "approxLocation": "Approximate position (network) — connecting to satellites…",
+  "acqSearching": "Searching for satellites… ({n} s)",
+  "@acqSearching": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "acqSats": "Satellites in view/used: {counts}",
+  "@acqSats": {
+    "placeholders": {
+      "counts": {
+        "type": "String"
+      }
+    }
+  },
+  "acqTipCold": "Cold start can take 1–2 minutes — keep the phone still under an open sky (internet ON speeds it up).",
+  "acqTipPoorSky": "Very few satellites visible — the sky is blocked. Move outdoors, away from buildings, roofs and windows.",
+  "acqTipAgps": "Satellites visible but not locking — make sure mobile data/Wi-Fi is ON so A-GPS downloads fresh orbit data, and keep still."
 }

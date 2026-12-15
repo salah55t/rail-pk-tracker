@@ -1034,6 +1034,13 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
               ),
             ),
           ]),
+          // v1.4.1: live acquisition banner while tracking runs without a
+          // fix — elapsed time + REAL satellite counters + a contextual tip
+          // chosen from those numbers (blocked sky vs A-GPS vs patience).
+          if (!hasFix && _tracking) ...[
+            const SizedBox(height: 6),
+            _buildAcquisitionBanner(l, snap),
+          ],
           const SizedBox(height: 6),
           Text(
             !hasFix
@@ -1088,6 +1095,60 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     final fr = snap['next_station'] as String? ?? '';
     if (ar.isNotEmpty && fr.isNotEmpty) return '$fr / $ar';
     return fr.isEmpty ? '–' : fr;
+  }
+
+  /// v1.4.1: live acquisition banner — elapsed time + satellite counters
+  /// (once the tracking service reported GNSS status) + a tip chosen from
+  /// the REAL numbers: blocked sky (0-3 in view for >60 s) vs A-GPS
+  /// waiting (in view but none used) vs plain cold-start patience.
+  Widget _buildAcquisitionBanner(
+      AppLocalizations l, Map<String, dynamic>? snap) {
+    final elapsedS =
+        ((snap?['acq_elapsed_s'] as num?)?.toDouble() ?? 0).round();
+    final satsView = snap?['sats_in_view'] as int?;
+    final satsUsed = snap?['sats_used'] as int?;
+    String tip = l.acqTipCold;
+    if (elapsedS >= 60 && satsView != null && satsView <= 3) {
+      tip = l.acqTipPoorSky;
+    } else if (elapsedS >= 60 &&
+        satsView != null &&
+        satsView >= 4 &&
+        (satsUsed ?? 0) == 0) {
+      tip = l.acqTipAgps;
+    }
+    final satsTxt = (satsView != null && satsView >= 0)
+        ? '  ·  ${l.acqSats('$satsView/${satsUsed ?? 0}')}'
+        : '';
+    final accent = Colors.orange.shade600;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accent.withValues(alpha: 0.55), width: 1),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation(accent))),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('${l.acqSearching(elapsedS)}$satsTxt',
+                style: TextStyle(
+                    fontSize: 12,
+                    color: accent,
+                    fontWeight: FontWeight.w600),
+                overflow: TextOverflow.ellipsis),
+          ),
+        ]),
+        const SizedBox(height: 4),
+        Text(tip, style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+      ]),
+    );
   }
 
   /// One-line HUD summary of the armed alarm: target + live distance.

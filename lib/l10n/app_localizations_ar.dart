@@ -281,6 +281,25 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get approxLocation => 'موقع تقريبي (شبكة) — جارٍ الاتصال بالأقمار…';
+
+  @override
+  String acqSearching(int n) {
+    return 'جارٍ البحث عن الأقمار… ($n ث)';
+  }
+
+  @override
+  String acqSats(String counts) {
+    return 'أقمار مرئية/مستخدمة: $counts';
+  }
+
+  @override
+  String get acqTipCold => 'الإقفال البارد قد يستغرق 1–2 دقيقة — أبقِ الهاتف ثابتاً تحت سماء مكشوفة، وشغّل الإنترنت لتسريع القفل.';
+
+  @override
+  String get acqTipPoorSky => 'أقمار مرئية قليلة جداً — السماء محجوبة. انتقل إلى مكان مكشوف بعيد عن المباني والأسقف والزجاج.';
+
+  @override
+  String get acqTipAgps => 'الأقمار تُرى لكن بلا إقفال — تأكد من تشغيل بيانات الجوال أو Wi-Fi لتحميل بيانات المدار (A-GPS)، وابقَ ثابتاً.';
   String get gpsAcquiring => 'جارٍ اكتساب إشارة GPS…';
 
   @override

@@ -281,6 +281,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get approxLocation => 'Approximate position (network) — connecting to satellites…';
+
+  @override
+  String acqSearching(int n) {
+    return 'Searching for satellites… ($n s)';
+  }
+
+  @override
+  String acqSats(String counts) {
+    return 'Satellites in view/used: $counts';
+  }
+
+  @override
+  String get acqTipCold => 'Cold start can take 1–2 minutes — keep the phone still under an open sky (internet ON speeds it up).';
+
+  @override
+  String get acqTipPoorSky => 'Very few satellites visible — the sky is blocked. Move outdoors, away from buildings, roofs and windows.';
+
+  @override
+  String get acqTipAgps => 'Satellites visible but not locking — make sure mobile data/Wi-Fi is ON so A-GPS downloads fresh orbit data, and keep still.';
   String get gpsAcquiring => 'Acquiring GPS…';
 
   @override

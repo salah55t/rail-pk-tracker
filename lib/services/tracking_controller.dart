@@ -354,6 +354,11 @@ class TrackingController {
       // GPS time on the field device — many chips lock slower without it).
       _stopKeeper();
       unawaited(TrackingServiceControl.agpsAssist());
+      // v1.4.1: network-provider assist window (~2.5 min) — instant
+      // approximate position on cold app starts (the keeper had no time to
+      // produce one) + wakes the network-location stack, which several GNSS
+      // HALs use to seed the chip with approximate position + time.
+      unawaited(TrackingServiceControl.netAssistStart(durationSec: 150));
       try {
         _subscribeFixes();
         await TrackingServiceControl.log('start: stream listening');
@@ -403,12 +408,14 @@ class TrackingController {
           final ageS =
               _lastFixAtMs == 0 ? -1 : (nowMs - _lastFixAtMs) / 1000.0;
           final r = _last;
+          final g = _gnss;
           TrackingServiceControl.log(
               'gps health: fixes=$_fixCount last_fix_age='
               '${ageS.toStringAsFixed(0)}s acc=${_lastFixAccM.toStringAsFixed(0)}m '
               'pk=${r == null ? "-" : r.pkM.toStringAsFixed(0)} '
               'speed=${_lastSpeedKmh.toStringAsFixed(0)}km/h '
               'skew=${_clockSkewMs}ms drop_streak=$_dropStreak '
+              'sats=${g == null ? "-" : "${g["used"]}/${g["view"]}"} '
               'paired=${(sync?.sessionId.isNotEmpty ?? false)}');
         } catch (_) {}
       });
@@ -426,6 +433,7 @@ class TrackingController {
           debugPrint('CONTROLLER: tick failed: $e\n$st');
         }
         _maybeResubscribe();
+        unawaited(_pollAcqStatus());
       });
 
       _running = true;
@@ -479,6 +487,13 @@ class TrackingController {
     _startedAtMs = 0;
     _keeperLast = null;
     _keeperFixes = 0;
+    // v1.4.1: acquisition telemetry cleanup + close the network assist
+    // window (the native timeout also self-stops, this is the fast path).
+    unawaited(TrackingServiceControl.netAssistStop());
+    _netFix = null;
+    _gnss = null;
+    _lastAcqPollMs = 0;
+    _lastFixPersistMs = 0;
     // Keep the sync stack + outbox alive after stop(): the pairing screen
     // still works and a re-start must keep broadcasting under the SAME
     // session id (watchers stay paired).
@@ -598,6 +613,16 @@ class TrackingController {
   Position? _keeperLast;
   int _keeperLogAtMs = 0;
 
+  // --- v1.4.1 live acquisition telemetry ---
+  // Satellite counters (from the tracking service via the method channel)
+  // and the network-provider assist fix, polled every 5 s and merged into
+  // the state map while nothing is accepted yet — the HUD banner shows the
+  // REAL acquisition numbers instead of a bare spinner.
+  Map<String, dynamic>? _netFix;
+  Map<String, dynamic>? _gnss;
+  int _lastAcqPollMs = 0;
+  int _lastFixPersistMs = 0;
+
   /// Starts (or keeps) the warm-up stream. Safe to call any time: no-op
   /// while tracking runs, idempotent otherwise. Never throws.
   void startKeeper() {
@@ -644,6 +669,9 @@ class TrackingController {
       if (ageMs < -2000 || ageMs > maxFixAgeMs || p.isMocked) return;
       _keeperFixes++;
       _keeperLast = p;
+      // v1.4.1: a keeper fix is a real GNSS lock too — persist it so the
+      // native AGPS helper knows the aiding data is fresh.
+      unawaited(_persistFixTs(nowMs));
       if (nowMs - _keeperLogAtMs > 30000) {
         _keeperLogAtMs = nowMs;
         TrackingServiceControl.log('gps keeper: warm (fixes=$_keeperFixes '
@@ -662,6 +690,32 @@ class TrackingController {
     } catch (e) {
       debugPrint('CONTROLLER: keeper fix failed: $e');
     }
+  }
+
+  /// v1.4.1: polls satellite counters + the network-assist fix every 5 s
+  /// (rate-limited; called from the 1 s tick) and merges them into the
+  /// state map on the next tick while no accepted fix exists yet. Never
+  /// throws.
+  Future<void> _pollAcqStatus() async {
+    try {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (nowMs - _lastAcqPollMs < 5000) return;
+      _lastAcqPollMs = nowMs;
+      _gnss = await TrackingServiceControl.gnssStatus();
+      _netFix = await TrackingServiceControl.netAssistStatus();
+    } catch (_) {}
+  }
+
+  /// v1.4.1: persists the device time of the last fix (throttled to one
+  /// write / 30 s) — the native AGPS helper reads it to decide whether the
+  /// aiding data is stale (>2 h) and must be cleared before a new start.
+  Future<void> _persistFixTs(int nowMs) async {
+    if (nowMs - _lastFixPersistMs < 30000) return;
+    _lastFixPersistMs = nowMs;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setInt('last_accepted_fix_ms', nowMs);
+    } catch (_) {}
   }
 
   /// Records one raw (device-vs-GPS) offset sample and updates the learned
@@ -749,6 +803,18 @@ class TrackingController {
       _lastAcceptedFixAtMs = nowMs;
       _dropStreak = 0;
       _lastFixAccM = p.accuracy;
+      // v1.4.1: on the FIRST accepted fix — log the measured TTFF, close
+      // the network assist window (no longer needed) and persist the fix
+      // time for the next AGPS staleness decision.
+      if (_fixCount == 1) {
+        final ttffS = _startedAtMs == 0 ? 0 : (nowMs - _startedAtMs) / 1000.0;
+        final g = _gnss;
+        TrackingServiceControl.log('gps: first accepted fix (TTFF) '
+            '${ttffS.toStringAsFixed(1)}s acc=${p.accuracy.toStringAsFixed(0)}m '
+            'sats=${g == null ? "-" : "${g["used"]}/${g["view"]}"}');
+        unawaited(TrackingServiceControl.netAssistStop());
+      }
+      unawaited(_persistFixTs(nowMs));
       final fix = SnapFix(
         lat: p.latitude,
         lon: p.longitude,
@@ -860,6 +926,33 @@ class TrackingController {
       m['approx_lon'] = k.longitude;
       m['approx_acc_m'] = k.accuracy;
       m['approx_ts'] = nowMs;
+    } else {
+      // v1.4.1: on a COLD app start the keeper never ran — fall back to the
+      // network-assist fix for the approximate position slot (also fresh-
+      // gated to ~2 min, so the UI never shows a stale point).
+      final n = _netFix;
+      final ageMs = n == null ? -1 : ((n['age_ms'] as num?)?.toInt() ?? -1);
+      final nlat = (n?['lat'] as num?)?.toDouble() ?? 0.0;
+      if (n != null && nlat != 0 && ageMs >= 0 && ageMs <= 120000) {
+        m['approx_lat'] = nlat;
+        m['approx_lon'] = (n['lon'] as num?)?.toDouble() ?? 0.0;
+        m['approx_acc_m'] = (n['acc_m'] as num?)?.toDouble() ?? 0.0;
+        m['approx_ts'] = nowMs;
+      }
+    }
+    // v1.4.1: live acquisition telemetry for the HUD banner — real
+    // satellite counters + elapsed acquisition time while nothing has been
+    // accepted yet.
+    final g = _gnss;
+    if (g != null) {
+      final view = (g['view'] as num?)?.toInt() ?? -1;
+      if (view >= 0) {
+        m['sats_used'] = (g['used'] as num?)?.toInt() ?? 0;
+        m['sats_in_view'] = view;
+      }
+    }
+    if (_running && _startedAtMs != 0 && _lastAcceptedFixAtMs == 0) {
+      m['acq_elapsed_s'] = (nowMs - _startedAtMs) / 1000.0;
     }
     return m;
   }

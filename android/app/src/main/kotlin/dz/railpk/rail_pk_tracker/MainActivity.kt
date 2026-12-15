@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
@@ -133,34 +135,95 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(ok)
                 }
-                // v1.4.0 TTFF acceleration: request GNSS TIME assistance
-                // (AGPS) right before a location request. Vendor-specific
-                // extra commands — every step guarded, failures only logged.
+                // v1.4.0 → v1.4.1 full AGPS/PSDS suite: before a location
+                // request the app (a) clears STALE aiding data when the last
+                // good fix is older than ~2 h (ephemeris lifetime — a warm
+                // start with fresh aiding beats a cold start decoding
+                // garbage), then (b) requests orbit (PSDS/XTRA) + time
+                // (NTP) injection. Every command is vendor-specific and
+                // independently guarded: failures are logged, never fatal.
                 "agpsAssist" -> {
                     val lines = mutableListOf<String>()
                     try {
                         val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+                        // (a) stale-aiding reset. Freshness proxy: the last
+                        // fix timestamp persisted by the Dart side
+                        // (flutter.last_accepted_fix_ms in
+                        // FlutterSharedPreferences).
                         try {
-                            val okTime = lm.sendExtraCommand(
-                                android.location.LocationManager.GPS_PROVIDER,
-                                "force_time_injection", null)
-                            lines.add("force_time_injection=$okTime")
+                            val prefs = getSharedPreferences(
+                                "FlutterSharedPreferences", Context.MODE_PRIVATE)
+                            val lastFixMs = prefs.getLong("flutter.last_accepted_fix_ms", 0L)
+                            val ageMin = if (lastFixMs > 0)
+                                (System.currentTimeMillis() - lastFixMs) / 60000L else -1L
+                            if (lastFixMs == 0L || ageMin > 120L) {
+                                try {
+                                    val ok = lm.sendExtraCommand(
+                                        android.location.LocationManager.GPS_PROVIDER,
+                                        "delete_aiding_data", null)
+                                    lines.add("delete_aiding_data=$ok(stale=" +
+                                            (if (ageMin < 0) "never" else "${ageMin}min") + ")")
+                                } catch (t: Throwable) {
+                                    lines.add("delete_aiding_data=err")
+                                }
+                            } else {
+                                lines.add("delete_aiding_data=skip(fresh=${ageMin}min)")
+                            }
                         } catch (t: Throwable) {
-                            lines.add("force_time_injection=err")
+                            lines.add("delete_aiding_data=err")
                         }
-                        try {
-                            val okNtp = lm.sendExtraCommand(
-                                android.location.LocationManager.GPS_PROVIDER,
-                                "force_ntp_injection", null)
-                            lines.add("force_ntp_injection=$okNtp")
-                        } catch (t: Throwable) {
-                            lines.add("force_ntp_injection=err")
+                        // (b) orbit + time assistance — Qualcomm PSDS/XTRA
+                        // and generic NTP/time. Unsupported chips answer
+                        // false/err; the framework injects time by itself
+                        // when network time is available.
+                        for (cmd in listOf(
+                                "force_psds_injection", "force_xtra_injection",
+                                "force_ntp_injection", "force_time_injection")) {
+                            try {
+                                val ok = lm.sendExtraCommand(
+                                    android.location.LocationManager.GPS_PROVIDER, cmd, null)
+                                lines.add("$cmd=$ok")
+                            } catch (t: Throwable) {
+                                lines.add("$cmd=err")
+                            }
                         }
                     } catch (t: Throwable) {
                         Diagnostics.append(this, "agps", "assist failed: $t")
                     }
                     Diagnostics.append(this, "agps", "requested: ${lines.joinToString(", ")}")
                     result.success(true)
+                }
+                // v1.4.1: live network-provider assist window (see NetAssist).
+                // Guarded: any failure just skips the feature.
+                "netAssistStart" -> {
+                    val durSec = (call.argument<Int>("duration_sec") ?: 150)
+                        .coerceIn(10, 600).toLong() * 1000L
+                    try {
+                        NetAssist.start(this, durSec)
+                    } catch (t: Throwable) {
+                        Diagnostics.append(this, "net", "netAssistStart failed: $t")
+                    }
+                    result.success(true)
+                }
+                "netAssistStop" -> {
+                    try {
+                        NetAssist.stop()
+                    } catch (_: Throwable) {}
+                    result.success(true)
+                }
+                "netAssistStatus" -> {
+                    result.success(try {
+                        NetAssist.status()
+                    } catch (_: Throwable) {
+                        null
+                    })
+                }
+                // v1.4.1: satellite counters for the UI acquisition banner.
+                "getGnssStatus" -> {
+                    result.success(mapOf(
+                        "has" to TrackingService.isRunning,
+                        "used" to TrackingService.lastSatsUsed,
+                        "view" to TrackingService.lastSatsInView))
                 }
                 "appendLog" -> {
                     val msg = call.argument<String>("message") ?: ""
@@ -283,4 +346,108 @@ class MainActivity : FlutterActivity() {
             pendingSmsResult = null
         }
     }
+}
+
+/// v1.4.1: NETWORK_PROVIDER assist window — during GNSS acquisition the
+/// app opens a short live window on the network location provider:
+///  1. an INSTANT approximate position (cell/Wi-Fi) shown in the UI while
+///     the map would otherwise stay empty on a cold app start (the keeper
+///     had no time to produce anything yet),
+///  2. wakes the network-location stack, which several GNSS HALs use to
+///     seed the chip with approximate position + time (faster first fix),
+///  3. logs network fix quality next to the satellite counters, so
+///     "slow acquisition" becomes measurable on both sides (net vs gnss).
+/// Fully guarded: a missing/broken NETWORK_PROVIDER only costs the logs.
+object NetAssist {
+    @Volatile private var lm: android.location.LocationManager? = null
+    @Volatile private var listener: android.location.LocationListener? = null
+    @Volatile private var timeout: Runnable? = null
+    private val handler = Handler(Looper.getMainLooper())
+    @Volatile private var lastLogAtMs = 0L
+
+    @Volatile var lat = 0.0
+    @Volatile var lon = 0.0
+    @Volatile var accM = 0.0
+    @Volatile var lastFixAtMs = 0L
+    @Volatile var fixes = 0
+    @Volatile var active = false
+        private set
+
+    fun start(ctx: Context, durationMs: Long) {
+        try {
+            stop()
+            val l = ctx.getSystemService(Context.LOCATION_SERVICE)
+                    as? android.location.LocationManager ?: return
+            val fine = ContextCompat.checkSelfPermission(
+                ctx, Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!fine) return
+            lm = l
+            // Last-known first: usually instant and already useful.
+            try {
+                val lk = l.getLastKnownLocation(
+                    android.location.LocationManager.NETWORK_PROVIDER)
+                if (lk != null) {
+                    record(lk)
+                    Diagnostics.append(ctx, "net",
+                        "last_known acc=${lk.accuracy.toInt()}m " +
+                                "age=${(System.currentTimeMillis() - lk.time) / 1000}s")
+                } else {
+                    Diagnostics.append(ctx, "net", "last_known: none")
+                }
+            } catch (_: Throwable) {}
+            val li = object : android.location.LocationListener {
+                override fun onLocationChanged(loc: android.location.Location) {
+                    try {
+                        record(loc)
+                        val now = System.currentTimeMillis()
+                        if (now - lastLogAtMs > 15000) {
+                            lastLogAtMs = now
+                            Diagnostics.append(ctx, "net",
+                                "fix#$fixes acc=${loc.accuracy.toInt()}m " +
+                                        "lat=%.4f lon=%.4f"
+                                            .format(loc.latitude, loc.longitude))
+                        }
+                    } catch (_: Throwable) {}
+                }
+            }
+            listener = li
+            l.requestLocationUpdates(
+                android.location.LocationManager.NETWORK_PROVIDER, 1000L, 0f, li)
+            active = true
+            val t = Runnable { stop() }
+            timeout = t
+            handler.postDelayed(t, durationMs)
+            Diagnostics.append(ctx, "net", "assist window started (${durationMs / 1000}s)")
+        } catch (t: Throwable) {
+            Diagnostics.append(ctx, "net", "start failed: $t")
+        }
+    }
+
+    fun stop() {
+        try {
+            listener?.let { li -> lm?.removeUpdates(li) }
+        } catch (_: Throwable) {}
+        listener = null
+        timeout?.let { handler.removeCallbacks(it) }
+        timeout = null
+        active = false
+    }
+
+    private fun record(loc: android.location.Location) {
+        lat = loc.latitude
+        lon = loc.longitude
+        accM = loc.accuracy.toDouble()
+        lastFixAtMs = System.currentTimeMillis()
+        fixes++
+    }
+
+    fun status(): Map<String, Any?> = mapOf(
+        "lat" to lat,
+        "lon" to lon,
+        "acc_m" to accM,
+        "age_ms" to (if (lastFixAtMs > 0) System.currentTimeMillis() - lastFixAtMs else -1L),
+        "fixes" to fixes,
+        "active" to active,
+    )
 }

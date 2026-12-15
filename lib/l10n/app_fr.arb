@@ -342,5 +342,10 @@
   "goToPoint": "Aller au point",
   "deletePoint": "Supprimer le point",
   "refPointDeleted": "Point supprimé",
-  "approxLocation": "Position approximative (réseau) — connexion aux satellites…"
+  "approxLocation": "Position approximative (réseau) — connexion aux satellites…",
+  "acqSearching": "Recherche des satellites… ({n} s)",
+  "acqSats": "Satellites visibles/utilisés: {counts}",
+  "acqTipCold": "Le premier verrouillage peut prendre 1–2 min — gardez le téléphone immobile sous un ciel dégagé (internet actif accélère).",
+  "acqTipPoorSky": "Très peu de satellites visibles — ciel obstrué. Sortez à découvert, loin des bâtiments et des vitres.",
+  "acqTipAgps": "Satellites visibles mais sans verrouillage — activez les données/Wi-Fi pour l’A-GPS et restez immobile."
 }

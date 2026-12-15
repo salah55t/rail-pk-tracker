@@ -38,6 +38,16 @@ class TrackingService : Service() {
         @Volatile
         var isRunning = false
             private set
+
+        // v1.4.1: last satellite counts, mirrored at class level so the
+        // method channel can read them from anywhere in the process
+        // (getGnssStatus). -1 = no GNSS status received yet.
+        @Volatile
+        var lastSatsUsed = -1
+            private set
+        @Volatile
+        var lastSatsInView = -1
+            private set
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -48,8 +58,6 @@ class TrackingService : Service() {
     private val gnssHandler = Handler(Looper.getMainLooper())
     private var gnssCallback: GnssStatus.Callback? = null
     private var gnssLogRunnable: Runnable? = null
-    private var satsUsed = -1
-    private var satsInView = -1
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -93,8 +101,8 @@ class TrackingService : Service() {
                             if (status.getCn0DbHz(i) > 0) inView++
                             if (status.usedInFix(i)) used++
                         }
-                        satsUsed = used
-                        satsInView = inView
+                        lastSatsUsed = used
+                        lastSatsInView = inView
                     } catch (_: Throwable) {
                     }
                 }
@@ -102,7 +110,7 @@ class TrackingService : Service() {
                 override fun onFirstFix(ttffMillis: Int) {
                     try {
                         Diagnostics.append(this@TrackingService, "gnss",
-                            "first fix in ${ttffMillis}ms (sats_used=$satsUsed)")
+                            "first fix in ${ttffMillis}ms (sats_used=$lastSatsUsed)")
                     } catch (_: Throwable) {
                     }
                 }
@@ -114,9 +122,9 @@ class TrackingService : Service() {
             val logRun = object : Runnable {
                 override fun run() {
                     try {
-                        if (satsInView >= 0) {
+                        if (lastSatsInView >= 0) {
                             Diagnostics.append(this@TrackingService, "gnss",
-                                "sats: used=$satsUsed in_view=$satsInView")
+                                "sats: used=$lastSatsUsed in_view=$lastSatsInView")
                         }
                     } catch (_: Throwable) {
                     }
@@ -145,8 +153,8 @@ class TrackingService : Service() {
             gnssCallback = null
         } catch (_: Throwable) {
         }
-        satsUsed = -1
-        satsInView = -1
+        lastSatsUsed = -1
+        lastSatsInView = -1
     }
 
     private fun startInForeground() {

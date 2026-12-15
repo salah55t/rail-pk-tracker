@@ -586,6 +586,32 @@ abstract class AppLocalizations {
   /// **'Approximate position (network) — connecting to satellites…'**
   String get approxLocation;
 
+  /// No description provided for @acqSearching.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching for satellites… ({n} s)'**
+  String acqSearching(int n);
+  /// No description provided for @acqSats.
+  ///
+  /// In en, this message translates to:
+  /// **'Satellites in view/used: {counts}'**
+  String acqSats(String counts);
+  /// No description provided for @acqTipCold.
+  ///
+  /// In en, this message translates to:
+  /// **'Cold start can take 1–2 minutes — keep the phone still under an open sky (internet ON speeds it up).'**
+  String get acqTipCold;
+  /// No description provided for @acqTipPoorSky.
+  ///
+  /// In en, this message translates to:
+  /// **'Very few satellites visible — the sky is blocked. Move outdoors, away from buildings, roofs and windows.'**
+  String get acqTipPoorSky;
+  /// No description provided for @acqTipAgps.
+  ///
+  /// In en, this message translates to:
+  /// **'Satellites visible but not locking — make sure mobile data/Wi-Fi is ON so A-GPS downloads fresh orbit data, and keep still.'**
+  String get acqTipAgps;
+
   /// No description provided for @gpsLost.
   ///
   /// In en, this message translates to:

@@ -36,12 +36,65 @@ class TrackingServiceControl {
   /// GPS time and without network assistance many chips converge much
   /// slower. Vendor-dependent: unsupported commands are swallowed natively
   /// and only reflected in the diagnostics log. Never throws.
+  ///
+  /// v1.4.1: the native side also clears STALE aiding data (last fix older
+  /// than ~2 h) and requests PSDS/XTRA orbit injection — every command is
+  /// independent and only logged.
   static Future<void> agpsAssist() async {
     try {
       await _channel
           .invokeMethod('agpsAssist')
           .timeout(const Duration(seconds: 5));
     } catch (_) {}
+  }
+
+  /// v1.4.1: opens the network-provider assist window (see NetAssist in
+  /// MainActivity.kt): instant approximate position + wakes the network
+  /// location stack while GNSS acquires. [durationSec] auto-stops the
+  /// window natively; never throws.
+  static Future<void> netAssistStart({int durationSec = 150}) async {
+    try {
+      await _channel.invokeMethod('netAssistStart', {'duration_sec': durationSec})
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
+  /// v1.4.1: closes the network assist window (called on stop / after the
+  /// first accepted GPS fix). Never throws.
+  static Future<void> netAssistStop() async {
+    try {
+      await _channel
+          .invokeMethod('netAssistStop')
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {}
+  }
+
+  /// v1.4.1: last network assist fix (lat/lon/acc_m/age_ms/fixes/active) or
+  /// null. Never throws.
+  static Future<Map<String, dynamic>?> netAssistStatus() async {
+    try {
+      final r = await _channel
+          .invokeMethod('netAssistStatus')
+          .timeout(const Duration(seconds: 3));
+      if (r is Map) return Map<String, dynamic>.from(r);
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// v1.4.1: last satellite counters from the tracking service
+  /// (has/used/view; -1 = no status yet). Never throws.
+  static Future<Map<String, dynamic>?> gnssStatus() async {
+    try {
+      final r = await _channel
+          .invokeMethod('getGnssStatus')
+          .timeout(const Duration(seconds: 3));
+      if (r is Map) return Map<String, dynamic>.from(r);
+      return null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Appends a line to the on-device diagnostics log
