@@ -345,6 +345,15 @@ class TrackingController {
       // and WITHOUT intervalDuration the LocationManager delivers EVERY
       // provider fix (~1 Hz) instead of throttling to 20 s. A failure here
       // is non-fatal; the snapper still runs and the UI shows NO_FIX.
+      //
+      // v1.4.0 TTFF acceleration: the keeper stream (running since the last
+      // stop / app open) already holds the GNSS engine hot, so its
+      // subscription is cancelled here and the high-rate stream takes over
+      // an already-warm receiver — first fix in seconds instead of ~1 min.
+      // AGPS time injection is also requested (device clock 6.8 s behind
+      // GPS time on the field device — many chips lock slower without it).
+      _stopKeeper();
+      unawaited(TrackingServiceControl.agpsAssist());
       try {
         _subscribeFixes();
         await TrackingServiceControl.log('start: stream listening');
@@ -468,6 +477,8 @@ class TrackingController {
     _dropStreak = 0;
     _lastAcceptedFixAtMs = 0;
     _startedAtMs = 0;
+    _keeperLast = null;
+    _keeperFixes = 0;
     // Keep the sync stack + outbox alive after stop(): the pairing screen
     // still works and a re-start must keep broadcasting under the SAME
     // session id (watchers stay paired).
@@ -479,6 +490,11 @@ class TrackingController {
     _prevRaw = null;
     _lastSpeedKmh = 0;
     _running = false;
+    // v1.4.0: keep the GNSS engine warm after a stop so the NEXT start
+    // locks in seconds (field logs: every stop -> start cycle paid a
+    // ~40-65 s cold lock). The keeper runs only while the app process
+    // lives with tracking off; closing the app ends it.
+    startKeeper();
   }
 
   /// Settings changed elsewhere in the app: reload + restart the broadcast
@@ -567,6 +583,106 @@ class TrackingController {
     } catch (_) {}
   }
 
+  // --- GPS keeper (v1.4.0): keep the GNSS receiver warm while tracking is
+  // OFF. Field logs 2026-12-15 (dev-mxc25i10): every stop -> start cycle
+  // powered the chip down during the gap and the next start paid a ~40-65 s
+  // cold lock (TTFF) — "البرنامج يعلق في اكتساب اشارة GPS". While this
+  // stream runs (app open, tracking stopped), the OS keeps the GNSS engine
+  // hot, and the LocationManager also delivers fast NETWORK fixes which
+  // surface as an approximate position on the map until the first real GPS
+  // fix arrives. Battery note: the keeper only lives while the app process
+  // is alive with tracking stopped; closing the app stops it. The tracking
+  // stream always replaces it on start().
+  StreamSubscription<Position>? _keeperSub;
+  int _keeperFixes = 0;
+  Position? _keeperLast;
+  int _keeperLogAtMs = 0;
+
+  /// Starts (or keeps) the warm-up stream. Safe to call any time: no-op
+  /// while tracking runs, idempotent otherwise. Never throws.
+  void startKeeper() {
+    if (_running || _keeperSub != null) return;
+    try {
+      unawaited(TrackingServiceControl.agpsAssist());
+    } catch (_) {}
+    try {
+      _keeperSub = Geolocator.getPositionStream(
+        locationSettings: AndroidSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 25,
+          forceLocationManager: true,
+        ),
+      ).listen(_onKeeperFix, onError: (Object e) {
+        debugPrint('CONTROLLER: keeper stream error: $e');
+        // A permission/service failure must not loop: stop quietly. The
+        // keeper is re-armed by the next stop()/screen open anyway.
+        _stopKeeper();
+      }, cancelOnError: true);
+      TrackingServiceControl.log('gps keeper: started (chip warm-up)');
+    } catch (e) {
+      debugPrint('CONTROLLER: keeper start failed: $e');
+      _keeperSub = null;
+    }
+  }
+
+  void _stopKeeper() {
+    try {
+      _keeperSub?.cancel();
+    } catch (_) {}
+    _keeperSub = null;
+  }
+
+  void _onKeeperFix(Position p) {
+    try {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final rawTsMs = p.timestamp.millisecondsSinceEpoch;
+      final rawAgeMs = nowMs - rawTsMs;
+      _noteRawOffset(rawAgeMs, nowMs); // same clock -> same skew learning
+      // Same anti-ghost gate as the tracking stream: no cached replays,
+      // no mocked positions in the approximate-position slot either.
+      final ageMs = nowMs - (rawTsMs - _clockSkewMs);
+      if (ageMs < -2000 || ageMs > maxFixAgeMs || p.isMocked) return;
+      _keeperFixes++;
+      _keeperLast = p;
+      if (nowMs - _keeperLogAtMs > 30000) {
+        _keeperLogAtMs = nowMs;
+        TrackingServiceControl.log('gps keeper: warm (fixes=$_keeperFixes '
+            'acc=${p.accuracy.toStringAsFixed(0)}m)');
+      }
+      // Surface the approximate position on the map while tracking is off.
+      if (!_running) {
+        _stateCtrl?.add({
+          'status': 'noFix',
+          'approx_lat': p.latitude,
+          'approx_lon': p.longitude,
+          'approx_acc_m': p.accuracy,
+          'approx_ts': nowMs,
+        });
+      }
+    } catch (e) {
+      debugPrint('CONTROLLER: keeper fix failed: $e');
+    }
+  }
+
+  /// Records one raw (device-vs-GPS) offset sample and updates the learned
+  /// skew (median of the last 8). Shared by the tracking stream and the
+  /// keeper stream — both run on the same device clock.
+  void _noteRawOffset(int rawAgeMs, int nowMs) {
+    final futureByMs = rawAgeMs < 0 ? (-rawAgeMs).clamp(0, 60000).toInt() : 0;
+    _offSamples.add(futureByMs);
+    if (_offSamples.length > _offSampleWindow) _offSamples.removeAt(0);
+    final learned = _medianOf(_offSamples);
+    if (learned != _clockSkewMs) {
+      _clockSkewMs = learned;
+      if (_clockSkewMs > 1500 && nowMs - _lastSkewLogMs > 60000) {
+        _lastSkewLogMs = nowMs;
+        TrackingServiceControl.log('gps: clock skew detected — device '
+            'clock ${_clockSkewMs}ms behind GPS time; compensating '
+            '(median of ${_offSamples.length} offset samples)');
+      }
+    }
+  }
+
   void _onFix(Position p) {
     try {
       // --- anti-ghost gate (fix for the "PK 1 flash then vanish" bug) ---
@@ -582,20 +698,9 @@ class TrackingController {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final rawTsMs = p.timestamp.millisecondsSinceEpoch;
       final rawAgeMs = nowMs - rawTsMs;
+      _noteRawOffset(rawAgeMs, nowMs);
       final futureByMs =
           rawAgeMs < 0 ? (-rawAgeMs).clamp(0, 60000).toInt() : 0;
-      _offSamples.add(futureByMs);
-      if (_offSamples.length > _offSampleWindow) _offSamples.removeAt(0);
-      final learned = _medianOf(_offSamples);
-      if (learned != _clockSkewMs) {
-        _clockSkewMs = learned;
-        if (_clockSkewMs > 1500 && nowMs - _lastSkewLogMs > 60000) {
-          _lastSkewLogMs = nowMs;
-          TrackingServiceControl.log('gps: clock skew detected — device '
-              'clock ${_clockSkewMs}ms behind GPS time; compensating '
-              '(median of ${_offSamples.length} offset samples)');
-        }
-      }
       // Recovery gate: if fixes ARE arriving but none was accepted for a
       // long stretch, the staleness gate itself is wrong on this device —
       // accept the next sane fix anyway and re-learn the offset from it,
@@ -721,7 +826,7 @@ class TrackingController {
         snapped = c.pkToLatLng(r.pkM);
       } catch (_) {}
     }
-    return {
+    final m = <String, dynamic>{
       'status': r.status.name,
       'info': r.info,
       'pk_m': r.pkM,
@@ -744,6 +849,19 @@ class TrackingController {
       'queued': outbox?.length ?? 0,
       'timestamp': r.timestampMs,
     };
+    // v1.4.0: pass the keeper's approximate position through while no real
+    // fix exists yet (keeper is stopped during tracking, so its last fix
+    // covers the acquisition window; dropped once stale — the UI never
+    // shows a position older than ~2 minutes).
+    final k = _keeperLast;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (k != null && nowMs - k.timestamp.millisecondsSinceEpoch <= 120000) {
+      m['approx_lat'] = k.latitude;
+      m['approx_lon'] = k.longitude;
+      m['approx_acc_m'] = k.accuracy;
+      m['approx_ts'] = nowMs;
+    }
+    return m;
   }
 
   /// ETA to the next station in minutes (speed over the 20 s cadence).

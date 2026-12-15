@@ -31,6 +31,19 @@ class TrackingServiceControl {
     } catch (_) {}
   }
 
+  /// v1.4.0: asks the GNSS chip to re-inject TIME assistance (AGPS) before
+  /// a fix request. Field device dev-mxc25i10 runs its clock ~6.8 s behind
+  /// GPS time and without network assistance many chips converge much
+  /// slower. Vendor-dependent: unsupported commands are swallowed natively
+  /// and only reflected in the diagnostics log. Never throws.
+  static Future<void> agpsAssist() async {
+    try {
+      await _channel
+          .invokeMethod('agpsAssist')
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
   /// Appends a line to the on-device diagnostics log
   /// (Settings -> Error log shows it).
   static Future<void> log(String message) async {

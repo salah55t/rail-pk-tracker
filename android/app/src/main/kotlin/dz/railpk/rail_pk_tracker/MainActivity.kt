@@ -133,6 +133,35 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(ok)
                 }
+                // v1.4.0 TTFF acceleration: request GNSS TIME assistance
+                // (AGPS) right before a location request. Vendor-specific
+                // extra commands — every step guarded, failures only logged.
+                "agpsAssist" -> {
+                    val lines = mutableListOf<String>()
+                    try {
+                        val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+                        try {
+                            val okTime = lm.sendExtraCommand(
+                                android.location.LocationManager.GPS_PROVIDER,
+                                "force_time_injection", null)
+                            lines.add("force_time_injection=$okTime")
+                        } catch (t: Throwable) {
+                            lines.add("force_time_injection=err")
+                        }
+                        try {
+                            val okNtp = lm.sendExtraCommand(
+                                android.location.LocationManager.GPS_PROVIDER,
+                                "force_ntp_injection", null)
+                            lines.add("force_ntp_injection=$okNtp")
+                        } catch (t: Throwable) {
+                            lines.add("force_ntp_injection=err")
+                        }
+                    } catch (t: Throwable) {
+                        Diagnostics.append(this, "agps", "assist failed: $t")
+                    }
+                    Diagnostics.append(this, "agps", "requested: ${lines.joinToString(", ")}")
+                    result.success(true)
+                }
                 "appendLog" -> {
                     val msg = call.argument<String>("message") ?: ""
                     try {

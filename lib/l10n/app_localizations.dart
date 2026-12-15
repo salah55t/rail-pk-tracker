@@ -580,6 +580,12 @@ abstract class AppLocalizations {
   /// **'Acquiring GPS…'**
   String get gpsAcquiring;
 
+  /// No description provided for @approxLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Approximate position (network) — connecting to satellites…'**
+  String get approxLocation;
+
   /// No description provided for @gpsLost.
   ///
   /// In en, this message translates to:

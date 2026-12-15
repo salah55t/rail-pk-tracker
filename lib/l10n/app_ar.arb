@@ -341,5 +341,6 @@
   },
   "goToPoint": "الانتقال إلى النقطة",
   "deletePoint": "حذف النقطة",
-  "refPointDeleted": "تم حذف النقطة"
+  "refPointDeleted": "تم حذف النقطة",
+  "approxLocation": "موقع تقريبي (شبكة) — جارٍ الاتصال بالأقمار…"
 }

@@ -8,8 +8,12 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.location.LocationManager
+import android.location.GnssStatus
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 
@@ -38,12 +42,22 @@ class TrackingService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
 
+    // v1.4.0: GNSS satellite diagnostics — turns "الاتصال بالـ GPS بطيء"
+    // complaints into hard data (how many satellites the receiver actually
+    // sees/uses). Logged every 30 s while the service lives.
+    private val gnssHandler = Handler(Looper.getMainLooper())
+    private var gnssCallback: GnssStatus.Callback? = null
+    private var gnssLogRunnable: Runnable? = null
+    private var satsUsed = -1
+    private var satsInView = -1
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
             startInForeground()
             obtainWakeLock()
+            registerGnssDiagnostics()
             isRunning = true
             Diagnostics.append(this, "fgs", "tracking service started")
         } catch (t: Throwable) {
@@ -56,6 +70,83 @@ class TrackingService : Service() {
         // Never auto-restart: a respawned service that fails again would
         // produce the "app also closes on re-open" crash loop.
         return START_NOT_STICKY
+    }
+
+    /// Registers a GnssStatus listener (API 24+) and a 30 s logger. Fully
+    /// guarded: a missing/unreachable GNSS stack only means no diagnostics.
+    private fun registerGnssDiagnostics() {
+        try {
+            if (Build.VERSION.SDK_INT < 24) return
+            val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+            val fineGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.ACCESS_FINE_LOCATION
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!fineGranted) return
+            val cb = object : GnssStatus.Callback() {
+                override fun onSatelliteStatusChanged(status: GnssStatus) {
+                    try {
+                        var used = 0
+                        var inView = 0
+                        for (i in 0 until status.satelliteCount) {
+                            val sat = status.getSatellite(i)
+                            // Newer chips report C/N0 instead of legacy SNR.
+                            if (sat.cn0DbHz > 0 || sat.snr > 0) inView++
+                            if (sat.usedInFix()) used++
+                        }
+                        satsUsed = used
+                        satsInView = inView
+                    } catch (_: Throwable) {
+                    }
+                }
+
+                override fun onFirstFix(ttffMillis: Int) {
+                    try {
+                        Diagnostics.append(this@TrackingService, "gnss",
+                            "first fix in ${ttffMillis}ms (sats_used=$satsUsed)")
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            gnssCallback = cb
+            val h = gnssHandler
+            @Suppress("DEPRECATION")
+            lm.registerGnssStatusCallback(cb, h)
+            val logRun = object : Runnable {
+                override fun run() {
+                    try {
+                        if (satsInView >= 0) {
+                            Diagnostics.append(this@TrackingService, "gnss",
+                                "sats: used=$satsUsed in_view=$satsInView")
+                        }
+                    } catch (_: Throwable) {
+                    }
+                    gnssHandler.postDelayed(this, 30000L)
+                }
+            }
+            gnssLogRunnable = logRun
+            gnssHandler.postDelayed(logRun, 30000L)
+        } catch (t: Throwable) {
+            try {
+                Diagnostics.append(this, "gnss", "register failed: $t")
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun unregisterGnssDiagnostics() {
+        try {
+            gnssLogRunnable?.let { gnssHandler.removeCallbacks(it) }
+            gnssLogRunnable = null
+            gnssCallback?.let { cb ->
+                val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                @Suppress("DEPRECATION")
+                lm?.unregisterGnssStatusCallback(cb)
+            }
+            gnssCallback = null
+        } catch (_: Throwable) {
+        }
+        satsUsed = -1
+        satsInView = -1
     }
 
     private fun startInForeground() {
@@ -132,6 +223,7 @@ class TrackingService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterGnssDiagnostics()
         releaseWakeLock()
         isRunning = false
         try {

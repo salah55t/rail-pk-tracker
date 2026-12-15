@@ -341,5 +341,6 @@
   },
   "goToPoint": "Aller au point",
   "deletePoint": "Supprimer le point",
-  "refPointDeleted": "Point supprimé"
+  "refPointDeleted": "Point supprimé",
+  "approxLocation": "Position approximative (réseau) — connexion aux satellites…"
 }

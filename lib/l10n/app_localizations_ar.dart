@@ -278,6 +278,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get gpsStale => 'بيانات قديمة';
 
   @override
+
+  @override
+  String get approxLocation => 'موقع تقريبي (شبكة) — جارٍ الاتصال بالأقمار…';
   String get gpsAcquiring => 'جارٍ اكتساب إشارة GPS…';
 
   @override

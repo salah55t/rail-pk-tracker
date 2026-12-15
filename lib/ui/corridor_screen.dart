@@ -131,6 +131,12 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   Future<void> _autoStartTracking() async {
     if (_autoStartDone || !mounted) return;
     _autoStartDone = true;
+    // v1.4.0: arm the GPS keeper FIRST (before the permission dialog) —
+    // if auto-start is refused the receiver still warms up and an
+    // approximate position shows on the map. No-op once tracking runs.
+    try {
+      ref.read(trackingControllerProvider).startKeeper();
+    } catch (_) {}
     try {
       final ok = await _ensurePermissions();
       if (!ok || !mounted) return;
@@ -143,6 +149,11 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         // Battery whitelist AFTER tracking is running (only until granted).
         unawaited(_requestBatteryExemption());
       } else {
+        // v1.4.0: keep the receiver warm (and the approximate position
+        // visible) even when auto-start is refused.
+        try {
+          ref.read(trackingControllerProvider).startKeeper();
+        } catch (_) {}
         final l = AppLocalizations.of(context);
         if (l != null) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -425,8 +436,14 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     );
   }
 
-  String _signalLabel(_GpsVisual g, AppLocalizations l) {
-    if (!g.hasFix) return _tracking ? l.gpsAcquiring : l.waitingGps;
+  String _signalLabel(_GpsVisual g, AppLocalizations l, {bool approx = false}) {
+    if (!g.hasFix) {
+      // v1.4.0: while acquiring, an approximate keeper position (network
+      // fix) means the app is NOT blind — say so instead of a bare
+      // "acquiring".
+      if (approx) return l.approxLocation;
+      return _tracking ? l.gpsAcquiring : l.waitingGps;
+    }
     if (g.lost) return l.gpsLost;
     if (g.stale) return l.gpsStale;
     if (g.accM <= 10) return l.gpsSignalExcellent;
@@ -438,6 +455,28 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   Widget _buildCorridorView(CorridorData corridor,
       Map<String, dynamic>? snap, _GpsVisual gps) {
     final trains = <TrainDot>[];
+    // v1.4.0: approximate keeper position — drawn as a muted dot while no
+    // real GPS fix exists yet, so the app shows SOMETHING during the
+    // acquisition window instead of an empty corridor. No PK label, never
+    // trusted, no anchor: purely informational.
+    final approxLat = (snap?['approx_lat'] as num?)?.toDouble() ?? 0.0;
+    if (!gps.hasFix && approxLat != 0 && snap != null) {
+      trains.add(TrainDot(
+        pkM: 0,
+        rawLat: approxLat,
+        rawLon: (snap['approx_lon'] as num?)?.toDouble(),
+        accuracyM: (snap['approx_acc_m'] as num?)?.toDouble(),
+        label: '',
+        trusted: false,
+        hasAnchor: false,
+        color: Colors.blueGrey.shade300,
+        opacity: 0.75,
+        fresh: false,
+        stale: false,
+        direction: 'stopped',
+        headingDeg: null,
+      ));
+    }
     if (gps.hasFix && snap != null) {
       final status = (snap['status'] as String?) ?? 'noFix';
       // Trust chain: only a snapped/estimated/stopped result may display a
@@ -883,7 +922,11 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     final gpsColor = !hasFix
         ? (_tracking ? const Color(0xFFFFAB00) : Colors.grey.shade600)
         : (gps.stale || gps.lost ? Colors.grey.shade600 : gps.color);
-    final gpsLabel = _signalLabel(gps, l);
+    // v1.4.0: approximate keeper position available (only included in the
+    // state while fresh, so presence == fresh).
+    final approxAvailable =
+        ((snap?['approx_lat'] as num?)?.toDouble() ?? 0.0) != 0.0;
+    final gpsLabel = _signalLabel(gps, l, approx: approxAvailable);
 
     return Container(
       color: const Color(0xFF050505),

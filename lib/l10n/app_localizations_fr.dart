@@ -278,6 +278,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get gpsStale => 'Données anciennes';
 
   @override
+
+  @override
+  String get approxLocation => 'Position approximative (réseau) — connexion aux satellites…';
   String get gpsAcquiring => 'Acquisition GPS…';
 
   @override
