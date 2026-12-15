@@ -55,25 +55,55 @@ class TrackingController {
   /// flashed the fake "PK 1" signal before vanishing. Anything older than
   /// [maxFixAgeMs] never reaches the snapper.
   ///
-  /// Clock-skew compensation (v1.3.5): field log 2026-12-08 showed a device
-  /// whose clock ran ~2.15 s BEHIND GPS time, so every fresh fix arrived
-  /// with a NEGATIVE age (~-2150 ms) and the old fixed "-2000 ms future
-  /// margin" rejected ALL of them (fixes=0, pk=0, nothing on the map).
-  /// The skew is now LEARNED from the stream itself (the most-future
-  /// timestamp ever seen) and every fix timestamp is normalised into the
-  /// device clock domain before any age logic, so fresh fixes pass with
-  /// age ≈ 0 while genuine cached replays stay stale-positive and are
-  /// still rejected. Also fixes the dead-reckoning clock: the snapper's
-  /// tick() compares fix timestamps with the device clock, so without
-  /// normalisation the skew silently inflated the "time since last fix"
-  /// and would have triggered spurious ESTIMATED states.
+  /// Clock-skew compensation (v1.3.5 → rewritten in v1.3.9): field logs
+  /// showed devices whose clocks ran BEHIND GPS time (2026-12-08: ~2.15 s;
+  /// 2026-12-15, dev-mxc25i10: ~6.8 s), so every fresh fix arrived with a
+  /// NEGATIVE age and the fixed "-2000 ms future margin" rejected ALL of
+  /// them (fixes=0, pk=0, nothing on the map — the app hangs on
+  /// "acquiring GPS"). The offset is LEARNED from the stream (median of
+  /// the last 8 raw offsets) and every fix timestamp is normalised into
+  /// the device clock domain BEFORE any age logic (fixTs = rawTs − skew).
+  ///
+  /// v1.3.5 had two bugs, both fatal on skewed devices:
+  ///   1. INVERTED SIGN — it computed fixTs = rawTs + skew, pushing an
+  ///      already-future GPS timestamp FURTHER into the future (field log:
+  ///      compensated age −13670 ms while the real lag was only ~6.8 s —
+  ///      exactly double). Nothing was ever accepted.
+  ///   2. MAX-FOREVER LEARNING — the skew kept the most-future timestamp
+  ///      ever seen, so one wild outlier permanently poisoned it.
+  ///
+  /// v1.3.9 adds a RECOVERY GATE: when fixes keep arriving but none was
+  /// accepted for 45 s (5 consecutive rejections), the next sane fix is
+  /// accepted anyway and the skew is resynced from it — GPS acquisition
+  /// can never wedge forever again, whatever a future device throws at
+  /// us. Fresh fixes still pass with age ≈ 0 and genuine cached replays
+  /// stay stale-positive and rejected. Also keeps the snapper's
+  /// dead-reckoning clock honest: tick() compares fix timestamps with the
+  /// device clock, so without normalisation the skew silently inflated
+  /// the "time since last fix" and triggered spurious ESTIMATED states.
   static const maxFixAgeMs = 8000;
 
   /// Learned device-vs-GPS clock offset (ms). Positive = the device clock
-  /// lags GPS time by this much. Learned on the fly, never persisted (the
-  /// first accepted fix re-establishes it after an app restart).
+  /// lags GPS time by this much (GPS timestamps arrive dated into the
+  /// device's future). v1.3.9: estimated as the MEDIAN of the most recent
+  /// raw offsets — the old most-future-forever rule let a single outlier
+  /// poison the estimate permanently. Reset on stop/start (re-learned
+  /// within one fix).
   int _clockSkewMs = 0;
   int _lastSkewLogMs = 0;
+
+  /// v1.3.9 skew learning: rolling window of recent future-offset samples
+  /// (ms) + staleness-gate state feeding the recovery path.
+  static const _offSampleWindow = 8;
+  final List<int> _offSamples = <int>[];
+  int _dropStreak = 0;
+
+  /// Device-clock time of the last ACCEPTED fix (0 = none yet this
+  /// session). Together with [_startedAtMs] it drives the recovery gate.
+  int _lastAcceptedFixAtMs = 0;
+
+  /// Device-clock time tracking started this session.
+  int _startedAtMs = 0;
 
   CorridorData? corridor;
   TrackSnapper? snapper;
@@ -256,6 +286,15 @@ class TrackingController {
       await TrackingServiceControl.log(
           'start: permission=${perm.name} device=$_deviceId');
 
+      // Fresh skew learning every session (v1.3.9): the median window and
+      // the recovery gate start clean so a stale estimate can never leak
+      // across a stop/start cycle.
+      _startedAtMs = DateTime.now().millisecondsSinceEpoch;
+      _clockSkewMs = 0;
+      _offSamples.clear();
+      _dropStreak = 0;
+      _lastAcceptedFixAtMs = 0;
+
       // Core assets (bundled): corridor + snapper.
       try {
         corridor = await CorridorData.loadFromAssets();
@@ -360,7 +399,7 @@ class TrackingController {
               '${ageS.toStringAsFixed(0)}s acc=${_lastFixAccM.toStringAsFixed(0)}m '
               'pk=${r == null ? "-" : r.pkM.toStringAsFixed(0)} '
               'speed=${_lastSpeedKmh.toStringAsFixed(0)}km/h '
-              'skew=${_clockSkewMs}ms '
+              'skew=${_clockSkewMs}ms drop_streak=$_dropStreak '
               'paired=${(sync?.sessionId.isNotEmpty ?? false)}');
         } catch (_) {}
       });
@@ -424,6 +463,11 @@ class TrackingController {
     _lastFixAccM = 0;
     _fixCount = 0;
     _lastResubscribeAtMs = 0;
+    _clockSkewMs = 0;
+    _offSamples.clear();
+    _dropStreak = 0;
+    _lastAcceptedFixAtMs = 0;
+    _startedAtMs = 0;
     // Keep the sync stack + outbox alive after stop(): the pairing screen
     // still works and a re-start must keep broadcasting under the SAME
     // session id (watchers stay paired).
@@ -532,38 +576,73 @@ class TrackingController {
       // fixes and mocked positions BEFORE they reach the snapper; the UI
       // keeps showing the last good position (faded) meanwhile.
       //
-      // --- clock-skew normalisation (v1.3.5, see maxFixAgeMs doc) ---
-      // Learn the device-vs-GPS offset from the most-future fix seen, then
-      // compare ages in the DEVICE clock domain.
+      // --- clock-skew normalisation (v1.3.9, see maxFixAgeMs doc) ---
+      // Median-of-samples learning of the device-vs-GPS offset, then ages
+      // are compared in the DEVICE clock domain (fixTs = rawTs - skew).
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final rawTsMs = p.timestamp.millisecondsSinceEpoch;
       final rawAgeMs = nowMs - rawTsMs;
-      final futureByMs = rawAgeMs < 0 ? -rawAgeMs : 0;
-      if (futureByMs > _clockSkewMs) {
-        _clockSkewMs = futureByMs;
+      final futureByMs =
+          rawAgeMs < 0 ? (-rawAgeMs).clamp(0, 60000).toInt() : 0;
+      _offSamples.add(futureByMs);
+      if (_offSamples.length > _offSampleWindow) _offSamples.removeAt(0);
+      final learned = _medianOf(_offSamples);
+      if (learned != _clockSkewMs) {
+        _clockSkewMs = learned;
         if (_clockSkewMs > 1500 && nowMs - _lastSkewLogMs > 60000) {
           _lastSkewLogMs = nowMs;
           TrackingServiceControl.log('gps: clock skew detected — device '
-              'clock ${_clockSkewMs}ms behind GPS time; compensating');
+              'clock ${_clockSkewMs}ms behind GPS time; compensating '
+              '(median of ${_offSamples.length} offset samples)');
         }
       }
-      final fixTsMs = rawTsMs + _clockSkewMs; // device-clock domain
+      // Recovery gate: if fixes ARE arriving but none was accepted for a
+      // long stretch, the staleness gate itself is wrong on this device —
+      // accept the next sane fix anyway and re-learn the offset from it,
+      // so tracking can never hang on "acquiring GPS" forever.
+      final anchorMs =
+          _lastAcceptedFixAtMs == 0 ? _startedAtMs : _lastAcceptedFixAtMs;
+      final stalledForMs = anchorMs == 0 ? 0 : nowMs - anchorMs;
+      final recovery = _dropStreak >= 5 &&
+          stalledForMs > 45000 &&
+          rawAgeMs > -60000 &&
+          rawAgeMs < 15000;
+      if (recovery) {
+        _clockSkewMs = futureByMs;
+        _offSamples
+          ..clear()
+          ..add(futureByMs);
+      }
+      // Pull the (possibly future-dated) GPS timestamp BACK into the
+      // device clock domain. v1.3.5 wrongly ADDED the skew here, doubling
+      // the apparent future offset and rejecting every fix.
+      final fixTsMs = rawTsMs - _clockSkewMs;
       final fixAgeMs = nowMs - fixTsMs;
-      if (fixAgeMs < -2000 || fixAgeMs > maxFixAgeMs) {
+      final inGate = fixAgeMs >= -2000 && fixAgeMs <= maxFixAgeMs;
+      if (!inGate && !recovery) {
+        _dropStreak++;
         debugPrint('CONTROLLER: dropped stale/cached fix '
             '(age ${fixAgeMs}ms raw=${rawAgeMs}ms skew=${_clockSkewMs}ms '
-            'acc=${p.accuracy}m)');
-        TrackingServiceControl.log(
-            'fix dropped: stale/cached age=${fixAgeMs}ms acc=${p.accuracy}m');
+            'streak=$_dropStreak acc=${p.accuracy}m)');
+        TrackingServiceControl.log('fix dropped: stale/cached '
+            'age=${fixAgeMs}ms raw=${rawAgeMs}ms acc=${p.accuracy}m');
         return;
       }
       if (p.isMocked) {
         TrackingServiceControl.log('fix dropped: mocked position');
         return;
       }
+      if (recovery) {
+        TrackingServiceControl.log('fix accepted in RECOVERY mode after '
+            '${(stalledForMs / 1000).toStringAsFixed(0)}s without an '
+            'accepted fix (raw_age=${rawAgeMs}ms acc=${p.accuracy}m) — '
+            'stale gate bypassed, skew resynced to ${_clockSkewMs}ms');
+      }
       // Accepted fix: update health counters (60 s health log + watchdog).
       _fixCount++;
       _lastFixAtMs = nowMs;
+      _lastAcceptedFixAtMs = nowMs;
+      _dropStreak = 0;
       _lastFixAccM = p.accuracy;
       final fix = SnapFix(
         lat: p.latitude,
@@ -584,6 +663,14 @@ class TrackingController {
     } catch (e) {
       debugPrint('CONTROLLER: onFix failed: $e');
     }
+  }
+
+  /// Lower median of a non-empty sample list — robust against single wild
+  /// outliers, unlike the max-future-forever learning of v1.3.5.
+  static int _medianOf(List<int> xs) {
+    if (xs.isEmpty) return 0;
+    final s = List<int>.from(xs)..sort();
+    return s[(s.length - 1) ~/ 2];
   }
 
   /// Speed for the HUD: prefer the GPS Doppler speed when the receiver
