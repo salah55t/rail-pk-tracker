@@ -87,11 +87,12 @@ class TrackingService : Service() {
                     try {
                         var used = 0
                         var inView = 0
+                        // Per-index GnssStatus API (available since API 24 —
+                        // GnssStatus.getSatellite/GnssSatellite needs API 30).
                         for (i in 0 until status.satelliteCount) {
-                            val sat = status.getSatellite(i)
-                            // Newer chips report C/N0 instead of legacy SNR.
-                            if (sat.cn0DbHz > 0 || sat.snr > 0) inView++
-                            if (sat.usedInFix()) used++
+                            @Suppress("DEPRECATION")
+                            if (status.getCn0DbHz(i) > 0 || status.getSnr(i) > 0) inView++
+                            if (status.usedInFix(i)) used++
                         }
                         satsUsed = used
                         satsInView = inView
