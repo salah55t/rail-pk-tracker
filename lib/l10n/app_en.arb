@@ -143,7 +143,7 @@
   },
   "currentStation": "Current station",
   "etaEstimate": "Estimated arrival",
-  "programmedBy": "App programmed by Ferkos salah",
+  "programmedBy": "// coded by ferkous salah",
   "updateEverySeconds": "Broadcast to Firebase every {n} s (GPS itself always updates at max rate)",
   "@updateEverySeconds": {
     "placeholders": {
@@ -384,5 +384,7 @@
   "netNoInternet": "No internet",
   "netDisconnected": "No connection",
   "netChecking": "Checking…",
-  "netOnline": "Online"
+  "netOnline": "Online",
+  "syncNeedsPairing": "Sync ready — enter the pairing code (Settings) to enable it.",
+  "statusStrip": "Status panel"
 }

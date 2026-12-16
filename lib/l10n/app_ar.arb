@@ -143,7 +143,7 @@
   },
   "currentStation": "المحطة الحالية",
   "etaEstimate": "الوقت المقدر للوصول",
-  "programmedBy": "برمجة التطبيق من طرف Ferkos salah",
+  "programmedBy": "// coded by ferkous salah",
   "updateEverySeconds": "الإرسال إلى Firebase كل {n} ثانية (تتبع GPS يتحدث دائماً بأقصى معدل)",
   "@updateEverySeconds": {
     "placeholders": {
@@ -363,5 +363,7 @@
   "netNoInternet": "بدون إنترنت",
   "netDisconnected": "لا يوجد اتصال",
   "netChecking": "جارٍ الفحص…",
-  "netOnline": "متصلة"
+  "netOnline": "متصلة",
+  "syncNeedsPairing": "المزامنة جاهزة — أدخل رمز الاقتران من الإعدادات لتفعيلها.",
+  "statusStrip": "لوحة الحالة"
 }

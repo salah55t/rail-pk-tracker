@@ -22,6 +22,7 @@ import '../models/corridor.dart';
 import '../providers/providers.dart';
 import '../services/arrival_alarm_service.dart';
 import '../services/settings_service.dart';
+import '../services/sync/rtdb_client.dart';
 import 'alarm_alert_page.dart';
 import 'alarm_screen.dart';
 import 'corridor_painter.dart';
@@ -58,6 +59,15 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   bool _starting = false;
   bool _alertOpen = false;
 
+  /// v1.4.4: the live status strip is HIDDEN by default and unfolds
+  /// downward (vertical slide) from a small pill button pinned to the
+  /// right edge — tap again to fold it back up.
+  bool _stripOpen = false;
+
+  /// v1.4.4: bundled Firebase config, loaded once — lets the HUD sync line
+  /// tell "keys really missing" apart from "pairing code missing".
+  FirebaseConfig? _fbCfg;
+
   /// v1.3.8 "pro map": programmatic camera handle (fly to a reference
   /// point from the management sheet).
   final MapViewController _mapCtrl = MapViewController();
@@ -80,12 +90,22 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     // v1.3.7: the app starts working DIRECTLY when opened — request every
     // needed permission and launch tracking without waiting for a tap.
     WidgetsBinding.instance.addPostFrameCallback((_) => _autoStartTracking());
+    // v1.4.4: load the bundled Firebase config once for the sync line.
+    unawaited(_loadFbCfg());
   }
 
   @override
   void dispose() {
     _uiTicker?.cancel();
     super.dispose();
+  }
+
+  /// v1.4.4: read the bundled firebase_config.json once. The HUD sync line
+  /// then distinguishes three honest states: keys missing (red) / pairing
+  /// code missing (amber) / sync active (green).
+  Future<void> _loadFbCfg() async {
+    final c = await FirebaseConfig.load();
+    if (mounted) setState(() => _fbCfg = c);
   }
 
   /// Strip view: auto-rotate the corridor along the screen's long axis so
@@ -527,9 +547,9 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
       children: [
         // Layer 1 — background branding: the app's red-neon logo centered
         // on the canvas (same artwork as the launcher icon, dimmed to a
-        // watermark) + a small "programmed by Ferkos salah" credit pinned
-        // to the bottom. Both non-interactive: gestures pass through to
-        // the corridor canvas beneath.
+        // watermark) + a code-style "// coded by ferkous salah" credit
+        // pinned to the bottom. Both non-interactive: gestures pass
+        // through to the corridor canvas beneath.
         IgnorePointer(
           child: Stack(
             fit: StackFit.expand,
@@ -596,9 +616,9 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     );
   }
 
-  /// Small faded red-neon credit pinned to the bottom of the corridor view
-  /// ("برمجة التطبيق من طرف Ferkos salah" in the Arabic locale). Deliberately
-  /// small ("بخط صغير نسبيا") — a signature, not a headline.
+  /// Small red-neon CODE-STYLE credit pinned to the bottom of the corridor
+  /// view — "// coded by ferkous salah" (v1.4.4: corrected spelling +
+  /// monospace terminal look, locale-independent like real code).
   Widget _creditWatermark() {
     final red = CorridorPainter.neonRed;
     final l = AppLocalizations.of(context)!;
@@ -609,11 +629,12 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         textAlign: TextAlign.center,
         maxLines: 1,
         style: TextStyle(
-          fontSize: 14,
+          fontSize: 12,
           fontWeight: FontWeight.w600,
-          letterSpacing: 1.2,
+          fontFamily: 'monospace',
+          letterSpacing: 0.8,
           // Faint core + layered red glow = a dimmed neon signature.
-          color: red.withValues(alpha: 0.35),
+          color: red.withValues(alpha: 0.40),
           shadows: [
             Shadow(color: red.withValues(alpha: 0.50), blurRadius: 12),
             Shadow(color: red.withValues(alpha: 0.28), blurRadius: 34),
@@ -906,6 +927,50 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   }
 
 
+  /// v1.4.4: small pill pinned to the RIGHT edge that folds/unfolds the
+  /// status strip — the strip slides down vertically when opened.
+  Widget _stripToggleButton(AppLocalizations l) {
+    final c =
+        _stripOpen ? CorridorPainter.neonGreen : Colors.grey.shade600;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => setState(() => _stripOpen = !_stripOpen),
+        child: Container(
+          padding:
+              const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: c.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: c.withValues(alpha: 0.45)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(
+                _stripOpen
+                    ? Icons.visibility_off_outlined
+                    : Icons.query_stats,
+                size: 13,
+                color: c),
+            const SizedBox(width: 5),
+            Text(l.statusStrip,
+                style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: c)),
+            const SizedBox(width: 2),
+            Icon(
+                _stripOpen
+                    ? Icons.keyboard_arrow_up
+                    : Icons.keyboard_arrow_down,
+                size: 15,
+                color: c),
+          ]),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHud(AppLocalizations l, Map<String, dynamic>? snap,
       _GpsVisual gps, AppSettings settings, ArrivalAlarmService alarmSvc) {
     final hasFix = gps.hasFix;
@@ -913,6 +978,30 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     final status = snap != null ? (snap['status'] as String? ?? 'noFix') : 'noFix';
     final offTrack = status == 'offTrack';
     final synced = settings.pairingCode != null;
+    // v1.4.4: honest sync state — keys missing (red) vs pairing code
+    // missing (amber) vs active (green). Old line blamed missing Firebase
+    // keys even when they were bundled and only the pairing code was unset.
+    final fbReady = _fbCfg?.configured ?? false;
+    Color syncColor;
+    String syncGlyph;
+    String syncText;
+    if (!fbReady) {
+      syncColor = CorridorPainter.neonRed;
+      syncGlyph = '✗';
+      syncText = l.syncDisabled;
+    } else if (!synced) {
+      syncColor = const Color(0xFFFFAB00);
+      syncGlyph = '!';
+      syncText = l.syncNeedsPairing;
+    } else if (queueCount > 0) {
+      syncColor = const Color(0xFFFFAB00);
+      syncGlyph = '~';
+      syncText = l.queuedPackets(queueCount);
+    } else {
+      syncColor = CorridorPainter.neonGreen;
+      syncGlyph = '✓';
+      syncText = l.syncActive;
+    }
     final speedKmh = hasFix ? ((snap?['speed_kmh'] as num?) ?? 0).toDouble() : 0.0;
     final distNextKm = ((snap?['distance_to_next_km'] as num?) ?? 0).toDouble();
     final etaMin = speedKmh > 2 && distNextKm > 0 ? distNextKm / speedKmh * 60 : 0.0;
@@ -937,14 +1026,31 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         child: Column(mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-          // v1.4.3: compact one-line status strip — GPS signal ·
-          // satellites · speed · network (~25 px tall, map stays visible).
-          StatusPanel(
-            tracking: _tracking,
-            hasFix: gps.hasFix,
-            stale: gps.stale,
-            lost: gps.lost,
-            accM: gps.accM,
+          // v1.4.4: status strip hidden by default — the pill button at
+          // the right edge unfolds it DOWNWARD (vertical slide, ClipRect
+          // + AnimatedAlign heightFactor). Data stays polled while folded
+          // so opening shows live values instantly.
+          Align(
+            alignment: Alignment.centerRight,
+            child: _stripToggleButton(l),
+          ),
+          ClipRect(
+            child: AnimatedAlign(
+              alignment: Alignment.topCenter,
+              heightFactor: _stripOpen ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const SizedBox(height: 6),
+                StatusPanel(
+                  tracking: _tracking,
+                  hasFix: gps.hasFix,
+                  stale: gps.stale,
+                  lost: gps.lost,
+                  accM: gps.accM,
+                ),
+              ]),
+            ),
           ),
           const SizedBox(height: 6),
           Row(children: [
@@ -1086,15 +1192,26 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
               ),
             ]),
           ],
-          Text(
-            !synced && queueCount == 0
-                ? l.syncDisabled
-                : queueCount > 0
-                    ? l.queuedPackets(queueCount)
-                    : l.syncActive,
-            style: TextStyle(
-                fontSize: 11, color: Colors.grey.shade600),
-          ),
+          // v1.4.4: code-console sync line — [glyph] + monospace message.
+          Row(children: [
+            Text('[$syncGlyph]',
+                style: TextStyle(
+                    fontSize: 10.5,
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.bold,
+                    color: syncColor)),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(syncText,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 10.5,
+                      fontFamily: 'monospace',
+                      letterSpacing: 0.3,
+                      color: syncColor)),
+            ),
+          ]),
         ]),
       ),
     );
