@@ -937,8 +937,8 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         child: Column(mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-          // v1.4.2: live status panel — GPS signal meter · satellite
-          // counters · train speed · network status (4 organized tiles).
+          // v1.4.3: compact one-line status strip — GPS signal ·
+          // satellites · speed · network (~25 px tall, map stays visible).
           StatusPanel(
             tracking: _tracking,
             hasFix: gps.hasFix,
@@ -946,7 +946,7 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
             lost: gps.lost,
             accM: gps.accM,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start,

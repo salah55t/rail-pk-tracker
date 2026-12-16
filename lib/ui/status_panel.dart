@@ -1,15 +1,15 @@
-// v1.4.2: compact live status panel on the main screen — four organized
-// tiles in one neon strip, every tile color-coded:
+// v1.4.3: compact one-line live status strip on the main screen — the same
+// four readouts as v1.4.2 (GPS signal · satellites · speed · network) but
+// squeezed into a single ~25 px row so the map stays visible:
 //
-//   إشارة GPS  → 4-bar signal meter (accuracy + avg C/N0 of used sats)
-//   الأقمار    → satellites used / in view (from the GNSS receiver)
-//   السرعة     → train speed in km/h while tracking
-//   الشبكة     → Wi-Fi / mobile data / none + validated internet
+//   [▁▃▅▇ ±8m] | [🛰 8/12] | [45 km/h] | [📶 واي فاي]
 //
-// Data sources: the snap state stream (speed + accuracy + freshness), the
+// Each cell is an icon/graphic + a short inline value; the long labels that
+// used to sit above/below each tile are now tooltips (long-press a cell).
+// Data sources unchanged: the snap state stream (speed + accuracy), the
 // tracking-service method channel (satellite counters + average C/N0) and
 // the OS connectivity stack (network type + reachability), polled every
-// 4 s. Everything is guarded: a failed poll only leaves the tile on "–",
+// 4 s. Everything is guarded: a failed poll only leaves the cell on "–",
 // never throws, never blocks the UI.
 library;
 
@@ -24,64 +24,35 @@ import '../l10n/app_localizations.dart';
 import '../providers/providers.dart';
 import '../services/tracking_service_control.dart';
 
-/// One status tile: small grey label on top, the live value in the middle,
-/// a one-line subtitle under it. All text is FittedBox-scaled so a long
-/// Arabic label can never overflow the ~80 px tile width.
-class _Tile extends StatelessWidget {
-  const _Tile({
-    required this.label,
-    required this.value,
-    this.sub = '',
-    this.valueColor,
-  });
+/// One compact status cell: graphic + short value on a single line, all
+/// FittedBox-scaled so a long Arabic label can never overflow. A [tip]
+/// (optional) restores the detail the v1.4.2 subtitle used to show.
+class _Cell extends StatelessWidget {
+  const _Cell({required this.value, this.tip = ''});
 
-  final String label;
   final Widget value;
-  final String sub;
-  final Color? valueColor;
+  final String tip;
 
   @override
   Widget build(BuildContext context) {
+    final child = FittedBox(fit: BoxFit.scaleDown, child: value);
     return Expanded(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              label,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 9.5,
-                letterSpacing: 0.3,
-                color: Colors.grey.shade500,
+      child: Center(
+        child: tip.isEmpty
+            ? child
+            : Tooltip(
+                message: tip,
+                preferBelow: false,
+                triggerMode: TooltipTriggerMode.longPress,
+                child: child,
               ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          // The live value itself (bars / numbers / icon+text).
-          value,
-          const SizedBox(height: 3),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              sub,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 9.5,
-                color: valueColor ?? Colors.grey.shade600,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
 }
 
-/// The 4-bar GPS signal meter (ascending bars, like the classic phone
-/// signal icon). [level] 0..4 — bars below the level are dim.
+/// The compact 4-bar GPS signal meter (ascending bars, like the classic
+/// phone signal icon). [level] 0..4 — bars below the level are dim.
 class _SignalBars extends StatelessWidget {
   const _SignalBars({required this.level, required this.color});
 
@@ -91,23 +62,23 @@ class _SignalBars extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 15,
+      height: 12,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           for (var i = 0; i < 4; i++) ...[
-            if (i > 0) const SizedBox(width: 2.5),
+            if (i > 0) const SizedBox(width: 2),
             Container(
-              width: 5,
-              height: 4.0 + i * 3.6,
+              width: 4,
+              height: 3.0 + i * 3.0,
               decoration: BoxDecoration(
                 color: i < level
                     ? color
                     : Colors.white.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(1.5),
+                borderRadius: BorderRadius.circular(1),
                 boxShadow: i < level && level >= 3
-                    ? [BoxShadow(color: color.withValues(alpha: 0.55), blurRadius: 5)]
+                    ? [BoxShadow(color: color.withValues(alpha: 0.55), blurRadius: 4)]
                     : null,
               ),
             ),
@@ -118,7 +89,18 @@ class _SignalBars extends StatelessWidget {
   }
 }
 
-/// The full 4-tile panel strip.
+/// Small piece of text used inside cells (13 px bold mono numbers, 10-11 px
+/// labels). Kept local so the strip reads as one visual line.
+TextStyle _numStyle(Color c) => TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.bold,
+    fontFamily: 'monospace',
+    color: c);
+
+TextStyle _lblStyle(Color c) =>
+    TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c);
+
+/// The full compact 4-cell strip (single line, ~25 px tall).
 class StatusPanel extends ConsumerStatefulWidget {
   const StatusPanel({
     super.key,
@@ -148,7 +130,7 @@ class _StatusPanelState extends ConsumerState<StatusPanel> {
   void initState() {
     super.initState();
     // First poll right away, then every 4 s. Both channels are guarded and
-    // never throw; a failure just keeps the last known tile state.
+    // never throw; a failure just keeps the last known cell state.
     unawaited(_poll());
     _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       unawaited(_poll());
@@ -214,7 +196,7 @@ class _StatusPanelState extends ConsumerState<StatusPanel> {
     final l = AppLocalizations.of(context)!;
     final snap = ref.watch(snapStateProvider).asData?.value;
 
-    // --- tile 1: GPS signal ------------------------------------------------
+    // --- cell 1: GPS signal ------------------------------------------------
     final avgCn0 = (_gnss?['avg_cn0'] as num?)?.toDouble() ?? -1.0;
     int level;
     Color sigColor;
@@ -246,11 +228,23 @@ class _StatusPanelState extends ConsumerState<StatusPanel> {
                     : l.gpsSignalPoor;
       }
     }
-    final accTxt = widget.hasFix && !widget.lost
-        ? '±${widget.accM.toStringAsFixed(0)}m'
-        : '';
+    // Inline text next to the bars: accuracy when we have it, otherwise the
+    // quality/state label (acquiring, lost, stale...). The full quality text
+    // stays available in the tooltip — the HUD chip below repeats it anyway.
+    final hasAcc = widget.hasFix && !widget.lost;
+    final inlineTxt =
+        hasAcc ? '±${widget.accM.toStringAsFixed(0)}m' : sigLabel;
+    final sigTip = hasAcc ? '$sigLabel · ±${widget.accM.toStringAsFixed(0)}m' : sigLabel;
+    final sigCell = _Cell(
+      tip: '${l.panelGpsLabel}: $sigTip',
+      value: Row(mainAxisSize: MainAxisSize.min, children: [
+        _SignalBars(level: level, color: sigColor),
+        const SizedBox(width: 5),
+        Text(inlineTxt, maxLines: 1, softWrap: false, style: _lblStyle(sigColor)),
+      ]),
+    );
 
-    // --- tile 2: satellites --------------------------------------------------
+    // --- cell 2: satellites --------------------------------------------------
     final sU = (snap?['sats_used'] as num?)?.toInt() ?? -1;
     final sV = (snap?['sats_in_view'] as num?)?.toInt() ?? -1;
     final gU = (_gnss?['used'] as num?)?.toInt() ?? -1;
@@ -264,46 +258,39 @@ class _StatusPanelState extends ConsumerState<StatusPanel> {
       used = gU;
       view = gV >= 0 ? gV : null;
     }
-    Color satsColor = Colors.grey.shade600;
-    String satsSub;
     Widget satsValue;
+    String satsTip = '${l.panelSatsLabel}: ${l.satsStandby}';
     if (used == null) {
-      satsSub = l.satsStandby;
-      satsValue = Text('–',
-          style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              fontFamily: 'monospace',
-              color: Colors.grey.shade600));
+      satsValue = Text('–', style: _numStyle(Colors.grey.shade600));
     } else {
-      satsColor = used >= 8
+      final c = used >= 8
           ? CorridorPainter.neonGreen
           : used >= 4
               ? const Color(0xFFFFAB00)
               : const Color(0xFFFF5252);
-      satsSub = l.satsUsedInView;
-      satsValue = Text.rich(
-        TextSpan(children: [
-          TextSpan(
-            text: '$used',
-            style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                fontFamily: 'monospace',
-                color: satsColor),
-          ),
-          TextSpan(
-            text: '/' + (view?.toString() ?? '?'),
-            style: TextStyle(
-                fontSize: 11,
-                fontFamily: 'monospace',
-                color: Colors.grey.shade500),
-          ),
-        ]),
-      );
+      satsTip =
+          '${l.panelSatsLabel}: $used ${l.satsUsedInView}'
+          '${view != null ? ' / $view' : ''}';
+      satsValue = Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.satellite_alt_outlined, size: 13, color: c),
+        const SizedBox(width: 3),
+        Text.rich(
+          TextSpan(children: [
+            TextSpan(text: '$used', style: _numStyle(c)),
+            TextSpan(
+              text: '/' + (view?.toString() ?? '?'),
+              style: TextStyle(
+                  fontSize: 10,
+                  fontFamily: 'monospace',
+                  color: Colors.grey.shade500),
+            ),
+          ]),
+        ),
+      ]);
     }
+    final satsCell = _Cell(tip: satsTip, value: satsValue);
 
-    // --- tile 3: speed -------------------------------------------------------
+    // --- cell 3: speed -------------------------------------------------------
     final speedKmh = widget.hasFix
         ? ((snap?['speed_kmh'] as num?) ?? 0).toDouble()
         : 0.0;
@@ -316,27 +303,23 @@ class _StatusPanelState extends ConsumerState<StatusPanel> {
         ? Text.rich(
             TextSpan(children: [
               TextSpan(
-                text: speedKmh.toStringAsFixed(0),
-                style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'monospace',
-                    color: speedColor),
-              ),
+                  text: speedKmh.toStringAsFixed(0), style: _numStyle(speedColor)),
               TextSpan(
                 text: ' km/h',
-                style: TextStyle(fontSize: 10, color: Colors.grey),
+                style: TextStyle(
+                    fontSize: 9, color: Colors.grey.shade500),
               ),
             ]),
           )
-        : Text('–',
-            style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                fontFamily: 'monospace',
-                color: Colors.grey.shade600));
+        : Text('–', style: _numStyle(Colors.grey.shade600));
+    final speedCell = _Cell(
+      tip: showSpeed
+          ? '${l.panelSpeedLabel}: ${moving ? l.trainMoving : l.trainStopped}'
+          : l.panelSpeedLabel,
+      value: speedValue,
+    );
 
-    // --- tile 4: network -----------------------------------------------------
+    // --- cell 4: network -----------------------------------------------------
     final connected = (_net?['connected'] as bool?) ?? false;
     final hasInternet = (_net?['internet'] as bool?) ?? false;
     final type = (_net?['type'] as String?) ?? 'unknown';
@@ -375,72 +358,40 @@ class _StatusPanelState extends ConsumerState<StatusPanel> {
           netIcon = Icons.language;
       }
     }
-    final netValue = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(netIcon, size: 14, color: netColor),
-        const SizedBox(width: 4),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              netLabel,
-              maxLines: 1,
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: netColor),
-            ),
-          ),
-        ),
-      ],
+    final netValue = Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(netIcon, size: 13, color: netColor),
+      const SizedBox(width: 3),
+      Text(netLabel, maxLines: 1, softWrap: false, style: _lblStyle(netColor)),
+    ]);
+    final netCell = _Cell(
+      tip: '${l.panelNetLabel}: $netLabel',
+      value: netValue,
     );
 
     Widget divider() => Container(
         width: 1,
-        height: 34,
-        margin: const EdgeInsets.symmetric(horizontal: 4),
+        height: 14,
+        margin: const EdgeInsets.symmetric(horizontal: 2),
         color: Colors.white.withValues(alpha: 0.10));
 
+    // One line, ~25 px: vertical padding 4 + tallest cell (~17 px).
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          _Tile(
-            label: l.panelGpsLabel,
-            value: _SignalBars(level: level, color: sigColor),
-            sub: accTxt.isEmpty ? sigLabel : '$sigLabel · $accTxt',
-            valueColor: sigColor,
-          ),
+          sigCell,
           divider(),
-          _Tile(
-            label: l.panelSatsLabel,
-            value: satsValue,
-            sub: satsSub,
-            valueColor: satsColor,
-          ),
+          satsCell,
           divider(),
-          _Tile(
-            label: l.panelSpeedLabel,
-            value: speedValue,
-            sub: showSpeed
-                ? (moving ? l.trainMoving : l.trainStopped)
-                : '',
-            valueColor: speedColor,
-          ),
+          speedCell,
           divider(),
-          _Tile(
-            label: l.panelNetLabel,
-            value: netValue,
-            sub: _net == null ? '' : (hasInternet && connected ? l.netOnline : ''),
-            valueColor: netColor,
-          ),
+          netCell,
         ],
       ),
     );
