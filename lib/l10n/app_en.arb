@@ -368,5 +368,21 @@
   },
   "acqTipCold": "Cold start can take 1–2 minutes — keep the phone still under an open sky (internet ON speeds it up).",
   "acqTipPoorSky": "Very few satellites visible — the sky is blocked. Move outdoors, away from buildings, roofs and windows.",
-  "acqTipAgps": "Satellites visible but not locking — make sure mobile data/Wi-Fi is ON so A-GPS downloads fresh orbit data, and keep still."
+  "acqTipAgps": "Satellites visible but not locking — make sure mobile data/Wi-Fi is ON so A-GPS downloads fresh orbit data, and keep still.",
+  "panelGpsLabel": "GPS signal",
+  "panelSatsLabel": "Satellites",
+  "panelSpeedLabel": "Speed",
+  "panelNetLabel": "Network",
+  "satsUsedInView": "used · in view",
+  "satsStandby": "Standby",
+  "trainMoving": "Moving",
+  "trainStopped": "Stationary",
+  "netWifi": "Wi-Fi",
+  "netCellular": "Mobile data",
+  "netEthernet": "Ethernet",
+  "netOther": "Other network",
+  "netNoInternet": "No internet",
+  "netDisconnected": "No connection",
+  "netChecking": "Checking…",
+  "netOnline": "Online"
 }

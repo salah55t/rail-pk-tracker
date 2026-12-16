@@ -219,11 +219,66 @@ class MainActivity : FlutterActivity() {
                     })
                 }
                 // v1.4.1: satellite counters for the UI acquisition banner.
+                // v1.4.2: + average C/N0 over used satellites (signal gauge).
                 "getGnssStatus" -> {
                     result.success(mapOf(
                         "has" to TrackingService.isRunning,
                         "used" to TrackingService.lastSatsUsed,
-                        "view" to TrackingService.lastSatsInView))
+                        "view" to TrackingService.lastSatsInView,
+                        "avg_cn0" to TrackingService.lastAvgCn0))
+                }
+                // v1.4.2: live network status for the main-screen status
+                // panel (Wi-Fi / mobile data / none + validated internet).
+                // Guarded: any failure degrades to an "unknown" answer.
+                "getNetworkStatus" -> {
+                    result.success(try {
+                        val cm = getSystemService(Context.CONNECTIVITY_SERVICE)
+                                as? android.net.ConnectivityManager
+                        if (cm == null) {
+                            mapOf("connected" to false, "type" to "unknown",
+                                  "internet" to false)
+                        } else if (Build.VERSION.SDK_INT >= 23) {
+                            val caps = cm.activeNetwork?.let {
+                                cm.getNetworkCapabilities(it)
+                            }
+                            if (caps == null) {
+                                mapOf("connected" to false, "type" to "none",
+                                      "internet" to false)
+                            } else {
+                                val type = when {
+                                    caps.hasTransport(android.net.NetworkCapabilities
+                                        .TRANSPORT_WIFI) -> "wifi"
+                                    caps.hasTransport(android.net.NetworkCapabilities
+                                        .TRANSPORT_CELLULAR) -> "cellular"
+                                    caps.hasTransport(android.net.NetworkCapabilities
+                                        .TRANSPORT_ETHERNET) -> "ethernet"
+                                    else -> "other"
+                                }
+                                mapOf(
+                                    "connected" to true,
+                                    "type" to type,
+                                    "internet" to caps.hasCapability(
+                                        android.net.NetworkCapabilities
+                                            .NET_CAPABILITY_VALIDATED))
+                            }
+                        } else {
+                            @Suppress("DEPRECATION")
+                            val ni = cm.activeNetworkInfo
+                            val t = when (ni?.type) {
+                                android.net.ConnectivityManager.TYPE_WIFI -> "wifi"
+                                android.net.ConnectivityManager.TYPE_MOBILE -> "cellular"
+                                android.net.ConnectivityManager.TYPE_ETHERNET -> "ethernet"
+                                null -> "none"
+                                else -> "other"
+                            }
+                            mapOf("connected" to (ni != null && ni.isConnected),
+                                  "type" to t,
+                                  "internet" to (ni != null && ni.isConnected))
+                        }
+                    } catch (_: Throwable) {
+                        mapOf("connected" to false, "type" to "unknown",
+                              "internet" to false)
+                    })
                 }
                 "appendLog" -> {
                     val msg = call.argument<String>("message") ?: ""

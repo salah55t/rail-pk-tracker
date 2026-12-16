@@ -27,6 +27,7 @@ import 'alarm_screen.dart';
 import 'corridor_painter.dart';
 import 'pairing_screen.dart';
 import 'settings_screen.dart';
+import 'status_panel.dart';
 import 'zoomable_corridor.dart';
 
 class CorridorScreen extends ConsumerStatefulWidget {
@@ -936,6 +937,16 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         child: Column(mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+          // v1.4.2: live status panel — GPS signal meter · satellite
+          // counters · train speed · network status (4 organized tiles).
+          StatusPanel(
+            tracking: _tracking,
+            hasFix: gps.hasFix,
+            stale: gps.stale,
+            lost: gps.lost,
+            accM: gps.accM,
+          ),
+          const SizedBox(height: 8),
           Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start,

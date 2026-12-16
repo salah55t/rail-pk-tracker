@@ -347,5 +347,21 @@
   "acqSats": "Satellites visibles/utilisés: {counts}",
   "acqTipCold": "Le premier verrouillage peut prendre 1–2 min — gardez le téléphone immobile sous un ciel dégagé (internet actif accélère).",
   "acqTipPoorSky": "Très peu de satellites visibles — ciel obstrué. Sortez à découvert, loin des bâtiments et des vitres.",
-  "acqTipAgps": "Satellites visibles mais sans verrouillage — activez les données/Wi-Fi pour l’A-GPS et restez immobile."
+  "acqTipAgps": "Satellites visibles mais sans verrouillage — activez les données/Wi-Fi pour l’A-GPS et restez immobile.",
+  "panelGpsLabel": "Signal GPS",
+  "panelSatsLabel": "Satellites",
+  "panelSpeedLabel": "Vitesse",
+  "panelNetLabel": "Réseau",
+  "satsUsedInView": "utilisés · visibles",
+  "satsStandby": "Veille",
+  "trainMoving": "En mouvement",
+  "trainStopped": "À l'arrêt",
+  "netWifi": "Wi-Fi",
+  "netCellular": "Données mobiles",
+  "netEthernet": "Ethernet",
+  "netOther": "Autre réseau",
+  "netNoInternet": "Sans Internet",
+  "netDisconnected": "Pas de connexion",
+  "netChecking": "Vérification…",
+  "netOnline": "En ligne"
 }

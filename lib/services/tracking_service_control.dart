@@ -84,11 +84,26 @@ class TrackingServiceControl {
   }
 
   /// v1.4.1: last satellite counters from the tracking service
-  /// (has/used/view; -1 = no status yet). Never throws.
+  /// (has/used/view/avg_cn0; -1 = no status yet). Never throws.
   static Future<Map<String, dynamic>?> gnssStatus() async {
     try {
       final r = await _channel
           .invokeMethod('getGnssStatus')
+          .timeout(const Duration(seconds: 3));
+      if (r is Map) return Map<String, dynamic>.from(r);
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// v1.4.2: live device network status for the main-screen status panel
+  /// (connected/type: wifi|cellular|ethernet|none|other + internet: whether
+  /// the OS validated actual reachability). null = unknown. Never throws.
+  static Future<Map<String, dynamic>?> networkStatus() async {
+    try {
+      final r = await _channel
+          .invokeMethod('getNetworkStatus')
           .timeout(const Duration(seconds: 3));
       if (r is Map) return Map<String, dynamic>.from(r);
       return null;

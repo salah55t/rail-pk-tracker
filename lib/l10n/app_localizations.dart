@@ -586,6 +586,87 @@ abstract class AppLocalizations {
   /// **'Approximate position (network) — connecting to satellites…'**
   String get approxLocation;
 
+  /// No description provided for @panelGpsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'GPS signal'**
+  String get panelGpsLabel;
+  /// No description provided for @panelSatsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Satellites'**
+  String get panelSatsLabel;
+  /// No description provided for @panelSpeedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Speed'**
+  String get panelSpeedLabel;
+  /// No description provided for @panelNetLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Network'**
+  String get panelNetLabel;
+  /// No description provided for @satsUsedInView.
+  ///
+  /// In en, this message translates to:
+  /// **'used · in view'**
+  String get satsUsedInView;
+  /// No description provided for @satsStandby.
+  ///
+  /// In en, this message translates to:
+  /// **'Standby'**
+  String get satsStandby;
+  /// No description provided for @trainMoving.
+  ///
+  /// In en, this message translates to:
+  /// **'Moving'**
+  String get trainMoving;
+  /// No description provided for @trainStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Stationary'**
+  String get trainStopped;
+  /// No description provided for @netWifi.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi'**
+  String get netWifi;
+  /// No description provided for @netCellular.
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile data'**
+  String get netCellular;
+  /// No description provided for @netEthernet.
+  ///
+  /// In en, this message translates to:
+  /// **'Ethernet'**
+  String get netEthernet;
+  /// No description provided for @netOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other network'**
+  String get netOther;
+  /// No description provided for @netNoInternet.
+  ///
+  /// In en, this message translates to:
+  /// **'No internet'**
+  String get netNoInternet;
+  /// No description provided for @netDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection'**
+  String get netDisconnected;
+  /// No description provided for @netChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get netChecking;
+  /// No description provided for @netOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Online'**
+  String get netOnline;
+
   /// No description provided for @acqSearching.
   ///
   /// In en, this message translates to:

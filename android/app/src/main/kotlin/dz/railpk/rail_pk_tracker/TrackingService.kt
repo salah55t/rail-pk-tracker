@@ -48,6 +48,13 @@ class TrackingService : Service() {
         @Volatile
         var lastSatsInView = -1
             private set
+
+        // v1.4.2: average C/N0 (dB-Hz) over the satellites USED in the last
+        // fix — the real "signal strength" gauge for the status panel
+        // (accuracy alone conflates geometry with RF quality). -1 = unknown.
+        @Volatile
+        var lastAvgCn0 = -1.0
+            private set
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -95,14 +102,19 @@ class TrackingService : Service() {
                     try {
                         var used = 0
                         var inView = 0
+                        var cn0Sum = 0.0
                         // Per-index GnssStatus API (available since API 24 —
                         // GnssStatus.getSatellite/GnssSatellite needs API 30).
                         for (i in 0 until status.satelliteCount) {
                             if (status.getCn0DbHz(i) > 0) inView++
-                            if (status.usedInFix(i)) used++
+                            if (status.usedInFix(i)) {
+                                used++
+                                cn0Sum += status.getCn0DbHz(i)
+                            }
                         }
                         lastSatsUsed = used
                         lastSatsInView = inView
+                        lastAvgCn0 = if (used > 0) cn0Sum / used else -1.0
                     } catch (_: Throwable) {
                     }
                 }
@@ -124,7 +136,10 @@ class TrackingService : Service() {
                     try {
                         if (lastSatsInView >= 0) {
                             Diagnostics.append(this@TrackingService, "gnss",
-                                "sats: used=$lastSatsUsed in_view=$lastSatsInView")
+                                "sats: used=$lastSatsUsed in_view=$lastSatsInView " +
+                                        "avg_cn0=" +
+                                        (if (lastAvgCn0 > 0) "%.1f".format(lastAvgCn0) else "-") +
+                                        "dB-Hz")
                         }
                     } catch (_: Throwable) {
                     }
@@ -155,6 +170,7 @@ class TrackingService : Service() {
         }
         lastSatsUsed = -1
         lastSatsInView = -1
+        lastAvgCn0 = -1.0
     }
 
     private fun startInForeground() {

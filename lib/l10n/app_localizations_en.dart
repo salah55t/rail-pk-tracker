@@ -283,6 +283,54 @@ class AppLocalizationsEn extends AppLocalizations {
   String get approxLocation => 'Approximate position (network) — connecting to satellites…';
 
   @override
+  String get panelGpsLabel => 'GPS signal';
+
+  @override
+  String get panelSatsLabel => 'Satellites';
+
+  @override
+  String get panelSpeedLabel => 'Speed';
+
+  @override
+  String get panelNetLabel => 'Network';
+
+  @override
+  String get satsUsedInView => 'used · in view';
+
+  @override
+  String get satsStandby => 'Standby';
+
+  @override
+  String get trainMoving => 'Moving';
+
+  @override
+  String get trainStopped => 'Stationary';
+
+  @override
+  String get netWifi => 'Wi-Fi';
+
+  @override
+  String get netCellular => 'Mobile data';
+
+  @override
+  String get netEthernet => 'Ethernet';
+
+  @override
+  String get netOther => 'Other network';
+
+  @override
+  String get netNoInternet => 'No internet';
+
+  @override
+  String get netDisconnected => 'No connection';
+
+  @override
+  String get netChecking => 'Checking…';
+
+  @override
+  String get netOnline => 'Online';
+
+  @override
   String acqSearching(int n) {
     return 'Searching for satellites… ($n s)';
   }

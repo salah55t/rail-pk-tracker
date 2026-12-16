@@ -283,6 +283,54 @@ class AppLocalizationsAr extends AppLocalizations {
   String get approxLocation => 'موقع تقريبي (شبكة) — جارٍ الاتصال بالأقمار…';
 
   @override
+  String get panelGpsLabel => 'إشارة GPS';
+
+  @override
+  String get panelSatsLabel => 'الأقمار';
+
+  @override
+  String get panelSpeedLabel => 'السرعة';
+
+  @override
+  String get panelNetLabel => 'الشبكة';
+
+  @override
+  String get satsUsedInView => 'مستخدم · مرئي';
+
+  @override
+  String get satsStandby => 'استعداد';
+
+  @override
+  String get trainMoving => 'في حركة';
+
+  @override
+  String get trainStopped => 'متوقف';
+
+  @override
+  String get netWifi => 'واي فاي';
+
+  @override
+  String get netCellular => 'بيانات الجوال';
+
+  @override
+  String get netEthernet => 'إيثرنت';
+
+  @override
+  String get netOther => 'شبكة أخرى';
+
+  @override
+  String get netNoInternet => 'بدون إنترنت';
+
+  @override
+  String get netDisconnected => 'لا يوجد اتصال';
+
+  @override
+  String get netChecking => 'جارٍ الفحص…';
+
+  @override
+  String get netOnline => 'متصلة';
+
+  @override
   String acqSearching(int n) {
     return 'جارٍ البحث عن الأقمار… ($n ث)';
   }
