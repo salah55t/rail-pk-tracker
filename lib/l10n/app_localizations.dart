@@ -943,4 +943,88 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
       'an issue with the localizations generation tool. Please file an issue '
       'on GitHub with a reproducible sample app and the gen-l10n configuration '
       'that was used.');
+  /// No description provided for @recordTrack.
+  ///
+  /// In en, this message translates to:
+  /// **'Record track'**
+  String get recordTrack;
+
+  /// No description provided for @stopRecording.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop and save track'**
+  String get stopRecording;
+
+  /// No description provided for @tracks.
+  ///
+  /// In en, this message translates to:
+  /// **'Tracks'**
+  String get tracks;
+
+  /// No description provided for @tracksEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No saved tracks yet — tap the red record button when you leave, stop it on arrival and the trip is saved.'**
+  String get tracksEmpty;
+
+  /// No description provided for @trackSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Track saved'**
+  String get trackSaved;
+
+  /// No description provided for @trackTooShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Track too short — move a little before stopping'**
+  String get trackTooShort;
+
+  /// No description provided for @trackName.
+  ///
+  /// In en, this message translates to:
+  /// **'Track name (optional)'**
+  String get trackName;
+
+  /// No description provided for @trackRecordingStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Recording started — move and the trip is recorded'**
+  String get trackRecordingStarted;
+
+  /// No description provided for @trackDiscarded.
+  ///
+  /// In en, this message translates to:
+  /// **'Track discarded'**
+  String get trackDiscarded;
+
+  /// No description provided for @trackDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Track deleted'**
+  String get trackDeleted;
+
+  /// No description provided for @deleteTrack.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete track'**
+  String get deleteTrack;
+
+  /// No description provided for @showTrack.
+  ///
+  /// In en, this message translates to:
+  /// **'Show track'**
+  String get showTrack;
+
+  /// No description provided for @hideTrack.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide track'**
+  String get hideTrack;
+
+  /// No description provided for @trackStats.
+  ///
+  /// In en, this message translates to:
+  /// **'{km} km · {time} · {n} points'**
+  String trackStats(String km, String time, int n);
+
 }

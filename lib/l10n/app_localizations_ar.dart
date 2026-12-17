@@ -479,4 +479,48 @@ class AppLocalizationsAr extends AppLocalizations {
   String alarmDistanceShort(String km) {
     return '$km كم';
   }
+  @override
+  String get recordTrack => 'Record track';
+
+  @override
+  String get stopRecording => 'Stop and save track';
+
+  @override
+  String get tracks => 'Tracks';
+
+  @override
+  String get tracksEmpty => 'No saved tracks yet — tap the red record button when you leave, stop it on arrival and the trip is saved.';
+
+  @override
+  String get trackSaved => 'Track saved';
+
+  @override
+  String get trackTooShort => 'Track too short — move a little before stopping';
+
+  @override
+  String get trackName => 'Track name (optional)';
+
+  @override
+  String get trackRecordingStarted => 'Recording started — move and the trip is recorded';
+
+  @override
+  String get trackDiscarded => 'Track discarded';
+
+  @override
+  String get trackDeleted => 'Track deleted';
+
+  @override
+  String get deleteTrack => 'Delete track';
+
+  @override
+  String get showTrack => 'Show track';
+
+  @override
+  String get hideTrack => 'Hide track';
+
+  @override
+  String trackStats(String km, String time, int n) {
+    return '$km km · $time · $n points';
+  }
+
 }

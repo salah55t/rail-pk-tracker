@@ -127,6 +127,19 @@ class TrackingController {
   /// guard — never allowed to break tracking.
   void Function(Map<String, dynamic> state)? onStateUpdate;
 
+  /// v1.4.5: additional state hooks (the track recorder subscribes here so a
+  /// trip is recorded even with the screen off — the engine keeps pushing
+  /// state from geolocator's foreground service while the UI is not visible).
+  final List<void Function(Map<String, dynamic> state)> _stateHooks = [];
+
+  void addStateHook(void Function(Map<String, dynamic> state) hook) {
+    if (!_stateHooks.contains(hook)) _stateHooks.add(hook);
+  }
+
+  void removeStateHook(void Function(Map<String, dynamic> state) hook) {
+    _stateHooks.remove(hook);
+  }
+
   double _lastSpeedKmh = 0;
   (List<double>, int)? _prevRaw;
 
@@ -877,6 +890,13 @@ class TrackingController {
           hook(m);
         } catch (e) {
           debugPrint('CONTROLLER: state hook failed: $e');
+        }
+      }
+      for (final h in List.of(_stateHooks)) {
+        try {
+          h(m);
+        } catch (e) {
+          debugPrint('CONTROLLER: extra state hook failed: $e');
         }
       }
     } catch (e) {

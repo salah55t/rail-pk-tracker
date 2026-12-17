@@ -25,6 +25,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../models/corridor.dart';
+import '../services/track_recorder_service.dart' show MapTrack;
 import '../services/waypoint_service.dart';
 
 /// One train position to render. The MAIN location marker is always drawn
@@ -321,9 +322,10 @@ class CorridorProjection {
   }
 }
 
-/// Paints: black background → neon glow rail line → PK ticks → station
-/// ticks + names (collision-culled) → raw GPS halo → red train dot with
-/// glow → PK label. All UI chrome is sized in screen pixels via [viewScale].
+/// Paints: black background → two thin dashed neon rail lines → PK ticks →
+/// station ticks + names (collision-culled) → recorded tracks → raw GPS halo →
+/// red train dot with glow → PK label. All UI chrome is sized in screen
+/// pixels via [viewScale].
 class CorridorPainter extends CustomPainter {
   final CorridorData corridor;
   final List<TrainDot> trains;
@@ -356,6 +358,20 @@ class CorridorPainter extends CustomPainter {
   /// label practice (labels must never rotate with the map).
   final double bearingRad;
 
+  /// v1.4.5: recorded GPS tracks drawn as thin polylines over the map
+  /// (inside or outside the rail corridor).
+  final List<MapTrack> tracks;
+
+  /// v1.4.5: the part of the world (canvas) currently visible through the
+  /// camera, used to CULL the dashed rail + chevrons at deep zoom — without
+  /// this the painter would dash 334 km of rail on every pan frame. Null
+  /// means "draw everything" (legacy callers / tests).
+  final Rect? visibleWorldRect;
+
+  /// Deepest zoom the map allows. Shared with the gesture engine so the
+  /// painter's screen-size maths and the camera clamp can never disagree.
+  static const double maxViewScale = 320.0;
+
   CorridorPainter({
     required this.corridor,
     required this.trains,
@@ -368,6 +384,8 @@ class CorridorPainter extends CustomPainter {
     this.showPkTicks = true,
     this.waypoints = const [],
     this.bearingRad = 0,
+    this.tracks = const [],
+    this.visibleWorldRect,
   });
 
   static const Color neonGreen = Color(0xFF39FF14);
@@ -402,6 +420,7 @@ class CorridorPainter extends CustomPainter {
     _paintRail(canvas, p, corridor);
     if (showPkTicks) _paintPkTicks(canvas, p, corridor);
     if (showStationNames) _paintStations(canvas, p);
+    if (tracks.isNotEmpty) _paintTracks(canvas, p);
     if (waypoints.isNotEmpty) _paintWaypoints(canvas, p);
     _paintTrains(canvas, p, corridor);
   }
@@ -425,104 +444,169 @@ class CorridorPainter extends CustomPainter {
     canvas.restore();
   }
 
+  /// v1.4.5: the rail is drawn as TWO thin dashed lines — the classic
+  /// railway-map symbol — instead of the old wide neon band. The pair stays
+  /// readable at every zoom (a few screen pixels apart at the full-line view,
+  /// growing gently with the zoom) while leaving the rest of the canvas free,
+  /// so reference pins can be dropped right beside the line and the map can
+  /// be filled in street by street. A faint glow keeps the neon identity.
   void _paintRail(
       Canvas canvas, CorridorProjection proj, CorridorData c) {
-    final vs = viewScale.clamp(1.0, 48.0).toDouble();
-    // Zoom-reactive thickness (v1.3.8, user request: the band reads BOLDER
-    // while zooming in). Geometry is drawn in world units so it already
-    // scales linearly with the zoom; the boost adds sqrt-growth (capped at
-    // 3.4x) so the band stays bold at deep zoom without drowning the labels.
-    final boost = (1.0 + 0.35 * math.sqrt(vs - 1)).clamp(1.0, 3.4).toDouble();
-    final path = Path()..addPolygon(proj.line, false);
+    final vs = viewScale.clamp(1.0, maxViewScale).toDouble();
+    // On-screen separation between the two rails (px): ~4 px zoomed out,
+    // ~10 px at 16x, capped so a deep zoom never turns into a band again.
+    final sepPx = (4.0 + 1.7 * math.sqrt(math.max(0.0, vs - 1.0)))
+        .clamp(4.0, 22.0)
+        .toDouble();
+    final halfGap = sepPx / (2.0 * vs); // world units
+    final left = _offsetPolyline(proj.line, halfGap);
+    final right = _offsetPolyline(proj.line, -halfGap);
+    final cum = c.cumDistM;
 
-    // Dark casing under the glow (OSM railway-casing practice): a crisp
-    // dark outline that keeps the neon band defined against the black
-    // canvas at every zoom level.
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = const Color(0xFF051206).withValues(alpha: 0.9)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 5.6 * boost
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = neonGreen.withValues(alpha: 0.20)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 19 * boost
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..maskFilter =
-            ui.MaskFilter.blur(ui.BlurStyle.normal, 16 * boost),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = neonGreen.withValues(alpha: 0.45)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 11 * boost
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, 5 * boost),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = neonGreen
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.0 * boost
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
-    _paintDirectionChevrons(canvas, proj, c, vs, boost);
+    final glow = Paint()
+      ..color = neonGreen.withValues(alpha: 0.14)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5.5 / vs
+      ..strokeCap = StrokeCap.round
+      ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, 4.0 / vs);
+    final core = Paint()
+      ..color = neonGreen
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6 / vs
+      ..strokeCap = StrokeCap.round;
+
+    final visible = visibleWorldRect?.inflate(14.0 / vs);
+    _dashedPolyline(canvas, left, cum, vs, proj.scale, glow,
+        dashPx: 9, gapPx: 6, visible: visible);
+    _dashedPolyline(canvas, right, cum, vs, proj.scale, glow,
+        dashPx: 9, gapPx: 6, visible: visible);
+    _dashedPolyline(canvas, left, cum, vs, proj.scale, core,
+        dashPx: 9, gapPx: 6, visible: visible);
+    _dashedPolyline(canvas, right, cum, vs, proj.scale, core,
+        dashPx: 9, gapPx: 6, visible: visible);
+    _paintDirectionChevrons(canvas, proj, c, vs, sepPx);
   }
 
-  /// Direction-of-travel chevrons (user request) — dark marks along the
-  /// bright band, always pointing toward INCREASING PK (Réghaïa →
-  /// Tadjenanet, eastbound). Sized relative to the band and spaced in
-  /// screen pixels so density and readability hold at every zoom
-  /// (navigation-app route-arrow practice).
+  /// Straight dashed polyline with a GLOBAL dash phase: the pattern is
+  /// computed in world metres from the corridor's cumulative distances, so
+  /// dashes flow continuously across segment joints. Segments outside
+  /// [visible] are skipped — at deep zoom only a few hundred metres of rail
+  /// are on screen, so this keeps the painter cheap while panning.
+  void _dashedPolyline(Canvas canvas, List<Offset> pts, List<double> cumM,
+      double vs, double scale, Paint paint,
+      {required double dashPx,
+      required double gapPx,
+      Rect? visible}) {
+    if (pts.length < 2 || cumM.length < 2 || scale <= 0 || vs <= 0) return;
+    final periodM = (dashPx + gapPx) / (vs * scale);
+    final dashM = dashPx / (vs * scale);
+    if (periodM <= 0 || !periodM.isFinite) return;
+    final path = Path();
+    final n = math.min(pts.length, cumM.length) - 1;
+    for (var i = 0; i < n; i++) {
+      final a = pts[i], b = pts[i + 1];
+      if (visible != null && !Rect.fromPoints(a, b).overlaps(visible)) {
+        continue;
+      }
+      final m0 = cumM[i], m1 = cumM[i + 1];
+      final segLen = m1 - m0;
+      if (segLen <= 0) continue;
+      // First dash that starts at or after this segment's beginning.
+      var start = (m0 / periodM).ceil() * periodM;
+      if (start < m0) start += periodM;
+      while (start < m1) {
+        final end = math.min(start + dashM, m1);
+        final t0 = ((start - m0) / segLen).clamp(0.0, 1.0).toDouble();
+        final t1 = ((end - m0) / segLen).clamp(0.0, 1.0).toDouble();
+        if (t1 > t0) {
+          final p0 = Offset.lerp(a, b, t0)!;
+          final p1 = Offset.lerp(a, b, t1)!;
+          path.moveTo(p0.dx, p0.dy);
+          path.lineTo(p1.dx, p1.dy);
+        }
+        start += periodM;
+      }
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  /// Parallel offset of a polyline by [gap] world units (miter-limited), used
+  /// to derive the two rails from the corridor centreline.
+  List<Offset> _offsetPolyline(List<Offset> pts, double gap) {
+    final out = <Offset>[];
+    for (var i = 0; i < pts.length; i++) {
+      Offset? n;
+      if (i == 0) {
+        n = _unitNormal(pts[1] - pts[0]);
+      } else if (i == pts.length - 1) {
+        n = _unitNormal(pts[i] - pts[i - 1]);
+      } else {
+        final n0 = _unitNormal(pts[i] - pts[i - 1]);
+        final n1 = _unitNormal(pts[i + 1] - pts[i]);
+        if (n0 != null && n1 != null) {
+          var m = n0 + n1;
+          if (m.distance > 1e-9) {
+            m = m / m.distance;
+            final cosHalf = m.dx * n0.dx + m.dy * n0.dy;
+            final miter = cosHalf > 0.35 ? 1.0 / cosHalf : 2.8;
+            n = m * miter.clamp(1.0, 2.8);
+          } else {
+            n = n0; // 180° turn — fall back to the incoming normal
+          }
+        } else {
+          n = n0 ?? n1;
+        }
+      }
+      out.add(pts[i] + (n ?? Offset.zero) * gap);
+    }
+    return out;
+  }
+
+  Offset? _unitNormal(Offset d) {
+    if (d.distance < 1e-9) return null;
+    return Offset(-d.dy, d.dx) / d.distance;
+  }
+
+  /// Direction-of-travel chevrons — small arrows in the gap BETWEEN the two
+  /// rails, always pointing toward INCREASING PK (Réghaïa → Tadjenanet,
+  /// eastbound). Only shown once the rail pair is wide enough to host them
+  /// (deep zoom); sized and spaced in screen pixels so density stays sane.
   void _paintDirectionChevrons(Canvas canvas, CorridorProjection proj,
-      CorridorData c, double vs, double boost) {
-    if (proj.scale <= 0) return;
-    final coreW = 4.0 * boost;
-    final chevW = coreW * 1.35 + 2.5; // world units — grows with the band
-    final spacingScreen = math.max(96.0, chevW * vs * 2.4);
+      CorridorData c, double vs, double sepPx) {
+    if (proj.scale <= 0 || sepPx < 7.0) return; // too tight to read
+    final halfPx = math.min(3.0, sepPx * 0.38);
+    final halfW = halfPx / vs; // world units
+    final spacingScreen = math.max(90.0, sepPx * 5.0);
     final spacingM = spacingScreen / (proj.scale * vs);
     if (spacingM <= 0 || !spacingM.isFinite) return;
-    if (c.lengthM / spacingM > 400) return; // safety cap
-    final strokeW =
-        math.max(1.2, coreW * 0.28).clamp(1.2, 3.2).toDouble();
+    if (c.lengthM / spacingM > 600) return; // safety cap
+    final visible = visibleWorldRect?.inflate(20.0 / vs);
     final paint = Paint()
-      ..color = const Color(0xFF0A140A).withValues(alpha: 0.9)
+      ..color = neonGreen.withValues(alpha: 0.55)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeW
+      ..strokeWidth = math.max(1.0, halfPx * 0.28) / vs
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     for (double m = spacingM; m < c.lengthM; m += spacingM) {
       final pt = proj.posTangentOfPk(c, m);
       if (pt == null) continue;
       final (p, u) = pt;
+      if (visible != null && !visible.contains(p)) continue;
       final n = Offset(-u.dy, u.dx);
-      final tip = p + u * (chevW * 0.42);
-      final back = p - u * (chevW * 0.42);
+      final tip = p + u * (halfW * 0.9);
+      final back = p - u * (halfW * 0.9);
       canvas.drawPath(
         Path()
-          ..moveTo((back + n * (chevW * 0.5)).dx,
-              (back + n * (chevW * 0.5)).dy)
+          ..moveTo((back + n * halfW).dx, (back + n * halfW).dy)
           ..lineTo(tip.dx, tip.dy)
-          ..lineTo((back - n * (chevW * 0.5)).dx,
-              (back - n * (chevW * 0.5)).dy),
+          ..lineTo((back - n * halfW).dx, (back - n * halfW).dy),
         paint,
       );
     }
   }
 
   void _paintPkTicks(Canvas canvas, CorridorProjection proj, CorridorData c) {
-    final vs = viewScale.clamp(1.0, 48.0).toDouble();
+    final vs = viewScale.clamp(1.0, maxViewScale).toDouble();
     // Pick a tick step so ticks stay readable on screen: at least ~110 px
     // apart after zoom (world scale × zoom).
     final pxPerKm = proj.scale * 1000 * vs;
@@ -562,7 +646,7 @@ class CorridorPainter extends CustomPainter {
   }
 
   void _paintStations(Canvas canvas, CorridorProjection proj) {
-    final vs = viewScale.clamp(1.0, 48.0).toDouble();
+    final vs = viewScale.clamp(1.0, maxViewScale).toDouble();
     final n = math.min(corridor.stations.length, proj.stations.length);
     // Greedy collision culling: place labels in PK order, trying a few
     // offsets per station; skip the text (keep the dot) when nothing fits.
@@ -673,7 +757,7 @@ class CorridorPainter extends CustomPainter {
   /// counter-rotating it with the map bearing (a pin always points DOWN at
   /// its exact spot, whatever the bearing); the label uses [_paintUpright].
   void _paintWaypoints(Canvas canvas, CorridorProjection proj) {
-    final vs = viewScale.clamp(1.0, 48.0).toDouble();
+    final vs = viewScale.clamp(1.0, maxViewScale).toDouble();
     const pinColor = Color(0xFFFFC107); // amber — distinct from rail/dots
     const holeColor = Color(0xFF241A00);
     for (final w in waypoints) {
@@ -737,9 +821,76 @@ class CorridorPainter extends CustomPainter {
     }
   }
 
+  /// v1.4.5: recorded GPS tracks — a thin glowing polyline per track (the
+  /// recording one is brighter and thicker), with a green start dot and a
+  /// red end dot so the direction of the recorded trip is obvious. Drawn
+  /// BEFORE the trains so the live position marker always sits on top.
+  void _paintTracks(Canvas canvas, CorridorProjection proj) {
+    final vs = viewScale.clamp(1.0, maxViewScale).toDouble();
+    for (final t in tracks) {
+      if (t.points.length < 2) continue;
+      final path = Path();
+      Offset? first;
+      Offset? last;
+      for (var i = 0; i < t.points.length; i++) {
+        final pt = t.points[i];
+        if (pt.length < 2) continue;
+        final p = proj.posOfLatLng(pt[0], pt[1]);
+        first ??= p;
+        last = p;
+        if (i == 0) {
+          path.moveTo(p.dx, p.dy);
+        } else {
+          path.lineTo(p.dx, p.dy);
+        }
+      }
+      if (first == null || last == null) continue;
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = t.color.withValues(alpha: t.active ? 0.30 : 0.18)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (t.active ? 9.0 : 7.0) / vs
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, 5 / vs),
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = t.color.withValues(alpha: t.active ? 1.0 : 0.80)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (t.active ? 2.8 : 1.9) / vs
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+      // Start (green) and end (red) markers: reading order of the trip.
+      canvas.drawCircle(
+          first,
+          3.4 / vs,
+          Paint()
+            ..color = const Color(0xFF00E676)
+            ..strokeWidth = 1.2 / vs
+            ..style = PaintingStyle.stroke);
+      canvas.drawCircle(
+          first, 1.4 / vs, Paint()..color = const Color(0xFF00E676));
+      canvas.drawCircle(
+          last,
+          t.active ? 4.6 / vs : 3.4 / vs,
+          Paint()
+            ..color = CorridorPainter.neonRed
+            ..strokeWidth = 1.4 / vs
+            ..style = PaintingStyle.stroke);
+      canvas.drawCircle(
+          last,
+          t.active ? 2.0 / vs : 1.4 / vs,
+          Paint()..color = CorridorPainter.neonRed);
+    }
+  }
+
   void _paintTrains(
       Canvas canvas, CorridorProjection proj, CorridorData c) {
-    final vs = viewScale.clamp(1.0, 48.0).toDouble();
+    final vs = viewScale.clamp(1.0, maxViewScale).toDouble();
     final viewRect = Offset.zero & proj.size;
     const edgeMargin = 18.0;
     for (final t in trains) {
@@ -1060,6 +1211,24 @@ class CorridorPainter extends CustomPainter {
         old.showStationNames != showStationNames ||
         old.showPkTicks != showPkTicks ||
         old.bearingRad != bearingRad ||
+        old.visibleWorldRect != visibleWorldRect ||
+        !_sameTracks(old.tracks, tracks) ||
         !listEquals(old.waypoints, waypoints);
+  }
+
+  /// Track lists are rebuilt on every camera frame; compare by identity of
+  /// the point lists (the recorder reuses its list until a point is added).
+  static bool _sameTracks(List<MapTrack> a, List<MapTrack> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id ||
+          a[i].color != b[i].color ||
+          a[i].active != b[i].active ||
+          !identical(a[i].points, b[i].points)) {
+        return false;
+      }
+    }
+    return true;
   }
 }

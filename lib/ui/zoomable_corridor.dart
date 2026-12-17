@@ -38,6 +38,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/corridor.dart';
+import '../services/track_recorder_service.dart' show MapTrack;
 import '../services/waypoint_service.dart';
 import 'corridor_painter.dart';
 
@@ -86,6 +87,18 @@ class ZoomableCorridorView extends StatefulWidget {
   /// Optional controller for programmatic camera moves.
   final MapViewController? controller;
 
+  /// v1.4.5: recorded GPS tracks drawn over the map (see [MapTrack]).
+  final List<MapTrack> tracks;
+
+  /// v1.4.5: true while a track is being recorded (record button turns red).
+  final bool recording;
+
+  /// v1.4.5: tap on the record button — starts or stops a recording.
+  final VoidCallback? onToggleRecording;
+
+  /// v1.4.5: opens the saved-tracks management sheet.
+  final VoidCallback? onManageTracks;
+
   const ZoomableCorridorView({
     super.key,
     required this.corridor,
@@ -97,6 +110,10 @@ class ZoomableCorridorView extends StatefulWidget {
     this.onAddWaypoint,
     this.onManageWaypoints,
     this.controller,
+    this.tracks = const [],
+    this.recording = false,
+    this.onToggleRecording,
+    this.onManageTracks,
   });
 
   @override
@@ -106,10 +123,10 @@ class ZoomableCorridorView extends StatefulWidget {
 class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
     with SingleTickerProviderStateMixin {
   /// Zoom limits: 1.0 = full-line fit view (unchanged legacy behavior),
-  /// 48 = 3x deeper than the old InteractiveViewer cap of 16 (user request:
-  /// "امكانية التقريب اكثر").
+  /// CorridorPainter.maxViewScale = deep street-level zoom (v1.4.5 user
+  /// request: "امكانية التقريب اكثر" so pins can be dropped inside streets).
   static const double _minScale = 1.0;
-  static const double _maxScale = 48.0;
+  static const double _maxScale = CorridorPainter.maxViewScale;
   static const _prefsKey = 'map_orient_mode';
 
   /// The camera: screen = _matrix * world(canvas) coordinates. Full affine
@@ -578,6 +595,30 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
     }
   }
 
+  /// World-space rectangle currently visible through the camera (v1.4.5).
+  /// The painter uses it to cull the dashed rail + chevrons, which keeps deep
+  /// zoom panning smooth (only the on-screen few hundred metres are dashed).
+  Rect? _visibleWorldRect() {
+    if (_viewport == Size.zero) return null;
+    try {
+      final inv = Matrix4.zero()..copyInverse(_matrix);
+      final w = _viewport.width, h = _viewport.height;
+      final corners = [
+        MatrixUtils.transformPoint(inv, Offset.zero),
+        MatrixUtils.transformPoint(inv, Offset(w, 0)),
+        MatrixUtils.transformPoint(inv, Offset(0, h)),
+        MatrixUtils.transformPoint(inv, Offset(w, h)),
+      ];
+      var r = Rect.fromPoints(corners[0], corners[0]);
+      for (final c in corners) {
+        r = r.expandToInclude(Rect.fromPoints(c, c));
+      }
+      return r;
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -612,6 +653,8 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
                   proj: _proj,
                   waypoints: widget.waypoints,
                   bearingRad: _bearing,
+                  tracks: widget.tracks,
+                  visibleWorldRect: _visibleWorldRect(),
                 ),
               ),
             ),
@@ -648,6 +691,30 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // v1.4.5: track recorder — red while recording.
+                _RoundBtn(
+                  icon: widget.recording
+                      ? Icons.stop_circle_outlined
+                      : Icons.fiber_manual_record,
+                  tooltip: widget.recording
+                      ? (l?.stopRecording ?? 'Stop recording')
+                      : (l?.recordTrack ?? 'Record track'),
+                  iconColor: widget.recording
+                      ? CorridorPainter.neonRed
+                      : Colors.white70,
+                  onTap: widget.onToggleRecording,
+                ),
+                const SizedBox(height: 10),
+                // v1.4.5: saved tracks manager.
+                _RoundBtn(
+                  icon: Icons.timeline,
+                  tooltip: l?.tracks ?? 'Tracks',
+                  iconColor: widget.tracks.isEmpty
+                      ? Colors.white70
+                      : const Color(0xFF00E5FF),
+                  onTap: widget.onManageTracks,
+                ),
+                const SizedBox(height: 10),
                 // Reference points manager (v1.3.8).
                 _RoundBtn(
                   icon: Icons.place,

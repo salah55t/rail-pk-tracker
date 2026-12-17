@@ -365,5 +365,32 @@
   "netChecking": "جارٍ الفحص…",
   "netOnline": "متصلة",
   "syncNeedsPairing": "المزامنة جاهزة — أدخل رمز الاقتران من الإعدادات لتفعيلها.",
-  "statusStrip": "لوحة الحالة"
+  "statusStrip": "لوحة الحالة",
+  "recordTrack": "تسجيل المسار",
+  "stopRecording": "إيقاف التسجيل وحفظ المسار",
+  "tracks": "المسارات",
+  "tracksEmpty": "لا توجد مسارات محفوظة — اضغط زر التسجيل (الدائرة الحمراء) عند الانطلاق ثم أوقفه عند الوصول ليسجل المسار.",
+  "trackSaved": "تم حفظ المسار",
+  "trackTooShort": "المسار قصير جداً — تحرك قليلاً قبل الإيقاف",
+  "trackName": "اسم المسار (اختياري)",
+  "trackRecordingStarted": "بدأ تسجيل المسار — تحرك وسجّل المسار",
+  "trackDiscarded": "تم تجاهل المسار",
+  "trackDeleted": "تم حذف المسار",
+  "deleteTrack": "حذف المسار",
+  "showTrack": "إظهار المسار",
+  "hideTrack": "إخفاء المسار",
+  "trackStats": "{km} كم · {time} · {n} نقطة",
+  "@trackStats": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

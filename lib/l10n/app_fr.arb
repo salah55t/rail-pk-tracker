@@ -365,5 +365,32 @@
   "netChecking": "Vérification…",
   "netOnline": "En ligne",
   "syncNeedsPairing": "Sync prête — saisissez le code d'appairage (Réglages) pour l'activer.",
-  "statusStrip": "Panneau d'état"
+  "statusStrip": "Panneau d'état",
+  "recordTrack": "Enregistrer un trajet",
+  "stopRecording": "Arrêter et enregistrer",
+  "tracks": "Trajets",
+  "tracksEmpty": "Aucun trajet enregistré — appuyez sur le bouton rouge au départ, arrêtez-le à l'arrivée et le trajet est enregistré.",
+  "trackSaved": "Trajet enregistré",
+  "trackTooShort": "Trajet trop court — déplacez-vous un peu avant d'arrêter",
+  "trackName": "Nom du trajet (facultatif)",
+  "trackRecordingStarted": "Enregistrement démarré — déplacez-vous et le trajet s'enregistre",
+  "trackDiscarded": "Trajet abandonné",
+  "trackDeleted": "Trajet supprimé",
+  "deleteTrack": "Supprimer le trajet",
+  "showTrack": "Afficher le trajet",
+  "hideTrack": "Masquer le trajet",
+  "trackStats": "{km} km · {time} · {n} points",
+  "@trackStats": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

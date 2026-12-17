@@ -386,5 +386,32 @@
   "netChecking": "Checking…",
   "netOnline": "Online",
   "syncNeedsPairing": "Sync ready — enter the pairing code (Settings) to enable it.",
-  "statusStrip": "Status panel"
+  "statusStrip": "Status panel",
+  "recordTrack": "Record track",
+  "stopRecording": "Stop and save track",
+  "tracks": "Tracks",
+  "tracksEmpty": "No saved tracks yet — tap the red record button when you leave, stop it on arrival and the trip is saved.",
+  "trackSaved": "Track saved",
+  "trackTooShort": "Track too short — move a little before stopping",
+  "trackName": "Track name (optional)",
+  "trackRecordingStarted": "Recording started — move and the trip is recorded",
+  "trackDiscarded": "Track discarded",
+  "trackDeleted": "Track deleted",
+  "deleteTrack": "Delete track",
+  "showTrack": "Show track",
+  "hideTrack": "Hide track",
+  "trackStats": "{km} km · {time} · {n} points",
+  "@trackStats": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

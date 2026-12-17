@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/corridor.dart';
 import '../services/arrival_alarm_service.dart';
 import '../services/settings_service.dart';
+import '../services/track_recorder_service.dart';
 import '../services/tracking_controller.dart';
 import '../services/waypoint_service.dart';
 
@@ -27,6 +28,33 @@ final corridorProvider = FutureProvider<CorridorData>((ref) async {
 final waypointsProvider = ChangeNotifierProvider<WaypointService>((ref) {
   final svc = WaypointService();
   svc.load();
+  return svc;
+});
+
+/// v1.4.5: GPS track recorder. Subscribes to the tracking engine's state
+/// stream directly (controller hook, not a widget listener) so a trip keeps
+/// being recorded while the screen is off — same reason the arrival alarm
+/// hooks the controller. The hook is removed when the provider is disposed.
+final trackRecorderProvider =
+    ChangeNotifierProvider<TrackRecorderService>((ref) {
+  final svc = TrackRecorderService();
+  svc.load();
+  final controller = ref.watch(trackingControllerProvider);
+  void hook(Map<String, dynamic> m) {
+    final lat = (m['raw_lat'] as num?)?.toDouble() ?? 0;
+    final lon = (m['raw_lon'] as num?)?.toDouble() ?? 0;
+    if (lat == 0 || lon == 0) return;
+    svc.addFix(
+      lat,
+      lon,
+      (m['accuracy_m'] as num?)?.toDouble() ?? 0,
+      (m['timestamp'] as num?)?.toInt() ??
+          DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  controller.addStateHook(hook);
+  ref.onDispose(() => controller.removeStateHook(hook));
   return svc;
 });
 

@@ -23,6 +23,7 @@ import '../providers/providers.dart';
 import '../services/arrival_alarm_service.dart';
 import '../services/settings_service.dart';
 import '../services/sync/rtdb_client.dart';
+import '../services/track_recorder_service.dart';
 import 'alarm_alert_page.dart';
 import 'alarm_screen.dart';
 import 'corridor_painter.dart';
@@ -248,6 +249,11 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         await controller.stop();
       } catch (_) {}
       if (mounted) setState(() => _tracking = false);
+      // v1.4.5: stopping the trip also stops an active track recording —
+      // the name dialog then lets the user keep or discard it.
+      if (mounted && ref.read(trackRecorderProvider).isRecording) {
+        await _toggleTrackRecording();
+      }
       return;
     }
     if (mounted) setState(() => _starting = true);
@@ -542,6 +548,9 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     // train-up orientation mode.
     final waypoints = ref.watch(waypointsProvider).points;
     final trainHeadingDeg = (snap?['headingDeg'] as num?)?.toDouble();
+    // v1.4.5: GPS track recorder (recorded trips drawn over the map).
+    final recorder = ref.watch(trackRecorderProvider);
+    final mapTracks = recorder.mapTracks;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -576,6 +585,20 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
           onAddWaypoint: _showAddPointDialog,
           onManageWaypoints: _showWaypointsSheet,
           controller: _mapCtrl,
+          tracks: mapTracks,
+          recording: recorder.isRecording,
+          onToggleRecording: _toggleTrackRecording,
+          onManageTracks: _showTracksSheet,
+        ),
+        // Layer 2.5 — v1.4.5: live REC chip (bottom centre, just above the
+        // HUD — never over the top-left station panel) while a track is being
+        // recorded: elapsed time + distance, tap to stop & save.
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: _recordingChip(recorder),
+          ),
         ),
         // Layer 3 — TOP-LEFT station panel: current station, next station
         // and the estimated time of arrival to it (moved to the top of the
@@ -926,6 +949,284 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     );
   }
 
+
+  // ------------------------------------------------------------------
+  // v1.4.5 — GPS track recorder (record a trip, draw it over the map)
+  // ------------------------------------------------------------------
+
+  /// Starts or stops a track recording. Starting while the GPS engine is off
+  /// also starts tracking (one tap = ready to record); stopping asks for an
+  /// optional name and stores the trip on disk.
+  Future<void> _toggleTrackRecording() async {
+    final rec = ref.read(trackRecorderProvider.notifier);
+    final l = AppLocalizations.of(context)!;
+    if (rec.isRecording) {
+      final saved = await rec.stop();
+      if (!mounted) return;
+      if (saved == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l.trackTooShort)));
+        return;
+      }
+      await _showTrackNameDialog(saved);
+      return;
+    }
+    if (!_tracking) {
+      await _toggleTracking();
+      if (!mounted || !_tracking) return; // permission refused / start failed
+    }
+    rec.start();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l.trackRecordingStarted)));
+  }
+
+  /// Asks for an optional track name right after the recording stops; the
+  /// trip is already on disk at this point, cancelling simply deletes it.
+  Future<void> _showTrackNameDialog(SavedTrack t) async {
+    final l = AppLocalizations.of(context)!;
+    final ctl = TextEditingController();
+    final km = t.distanceM / 1000.0;
+    final kmStr = km < 1 ? km.toStringAsFixed(2) : km.toStringAsFixed(1);
+    final keep = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF101010),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+                color: CorridorPainter.neonGreen.withValues(alpha: 0.5))),
+        title: Text(l.trackSaved),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: ctl,
+            autofocus: true,
+            maxLength: 40,
+            style: const TextStyle(color: Colors.white),
+            decoration: InputDecoration(
+              hintText: l.trackName,
+              hintStyle: TextStyle(color: Colors.grey.shade600),
+              counterStyle:
+                  TextStyle(color: Colors.grey.shade600, fontSize: 10),
+              prefixIcon: const Icon(Icons.timeline,
+                  color: Color(0xFF00E5FF), size: 20),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              l.trackStats(kmStr, _fmtDuration(t.duration), t.points.length),
+              style: const TextStyle(
+                  fontSize: 11,
+                  fontFamily: 'monospace',
+                  color: Colors.white54),
+            ),
+          ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(l.cancel)),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(l.save)),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    final rec = ref.read(trackRecorderProvider.notifier);
+    if (keep != true) {
+      await rec.delete(t.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l.trackDiscarded)));
+      }
+      return;
+    }
+    await rec.rename(t.id, ctl.text);
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l.trackSaved)));
+    }
+  }
+
+  /// Top-centre REC chip while recording: pulsing red dot + elapsed time +
+  /// distance; tapping it stops and saves the trip.
+  Widget _recordingChip(TrackRecorderService rec) {
+    if (!rec.isRecording) return const SizedBox.shrink();
+    final elMs =
+        DateTime.now().millisecondsSinceEpoch - rec.startedAtMs;
+    final el = Duration(milliseconds: elMs < 0 ? 0 : elMs);
+    final km = rec.liveDistanceM / 1000.0;
+    final kmStr = km < 1 ? km.toStringAsFixed(2) : km.toStringAsFixed(1);
+    final red = CorridorPainter.neonRed;
+    return Material(
+      color: const Color(0xFF160404).withValues(alpha: 0.88),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: red.withValues(alpha: 0.65)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: _toggleTrackRecording,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            _PulsingDot(color: red),
+            const SizedBox(width: 7),
+            Text('REC ${_fmtDuration(el)}',
+                style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white)),
+            const SizedBox(width: 8),
+            Text('$kmStr km',
+                style: TextStyle(
+                    fontFamily: 'monospace', fontSize: 11, color: red)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// Saved-tracks sheet: name (or start date), distance · duration · points,
+  /// visibility toggle, fly-to and delete.
+  Future<void> _showTracksSheet() async {
+    final l = AppLocalizations.of(context)!;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF0C0C0C),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) {
+        return Consumer(builder: (ctx, sheetRef, _) {
+          final rec = sheetRef.watch(trackRecorderProvider);
+          final list = rec.tracks;
+          return SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                child: Row(children: [
+                  const Icon(Icons.timeline,
+                      color: Color(0xFF00E5FF), size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: Text(l.tracks,
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold))),
+                  Text('${list.length}',
+                      style: TextStyle(
+                          fontSize: 12, color: Colors.grey.shade500)),
+                ]),
+              ),
+              const Divider(height: 1, color: Colors.white12),
+              if (list.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(l.tracksEmpty,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontSize: 13, color: Colors.grey.shade500)),
+                )
+              else
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    itemCount: list.length,
+                    itemBuilder: (ctx, i) {
+                      final t = list[i];
+                      final km = t.distanceM / 1000.0;
+                      final kmStr =
+                          km < 1 ? km.toStringAsFixed(2) : km.toStringAsFixed(1);
+                      final name = t.name.isNotEmpty
+                          ? t.name
+                          : _fmtTrackDate(t.startedAtMs);
+                      return ListTile(
+                        leading: Icon(Icons.timeline,
+                            color: TrackRecorderService.colorOf(t.colorIndex),
+                            size: 22),
+                        title: Text(name,
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(
+                          l.trackStats(kmStr, _fmtDuration(t.duration),
+                              t.points.length),
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontFamily: 'monospace',
+                              color: Colors.white54),
+                        ),
+                        trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: t.visible
+                                    ? l.hideTrack
+                                    : l.showTrack,
+                                icon: Icon(
+                                    t.visible
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                    color: t.visible
+                                        ? Colors.white70
+                                        : Colors.grey.shade700,
+                                    size: 20),
+                                onPressed: () => sheetRef
+                                    .read(trackRecorderProvider.notifier)
+                                    .setVisible(t.id, !t.visible),
+                              ),
+                              IconButton(
+                                tooltip: l.goToPoint,
+                                icon: const Icon(Icons.near_me,
+                                    color: CorridorPainter.youBlue, size: 20),
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  final p = t.points.first;
+                                  _mapCtrl.centerOnLatLng(p.lat, p.lon,
+                                      zoom: 12);
+                                },
+                              ),
+                              IconButton(
+                                tooltip: l.deleteTrack,
+                                icon: const Icon(Icons.delete_outline,
+                                    color: CorridorPainter.neonRed, size: 20),
+                                onPressed: () {
+                                  sheetRef
+                                      .read(trackRecorderProvider.notifier)
+                                      .delete(t.id);
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                            content:
+                                                Text(l.trackDeleted)));
+                                  }
+                                },
+                              ),
+                            ]),
+                      );
+                    },
+                  ),
+                ),
+            ]),
+          );
+        });
+      },
+    );
+  }
+
+  String _fmtDuration(Duration d) {
+    final p = (int n) => n.toString().padLeft(2, '0');
+    if (d.inHours > 0) return '${d.inHours}:${p(d.inMinutes % 60)}:${p(d.inSeconds % 60)}';
+    return '${p(d.inMinutes)}:${p(d.inSeconds % 60)}';
+  }
+
+  String _fmtTrackDate(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    final p = (int n) => n.toString().padLeft(2, '0');
+    return '${d.year}-${p(d.month)}-${p(d.day)} ${p(d.hour)}:${p(d.minute)}';
+  }
 
   /// v1.4.4: small pill pinned to the RIGHT edge that folds/unfolds the
   /// status strip — the strip slides down vertically when opened.
@@ -1293,5 +1594,47 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     final km = d / 1000;
     final kmStr = km < 0.1 ? km.toStringAsFixed(2) : km.toStringAsFixed(1);
     return '${l.alarmArmedFor(label)} · ${l.alarmDistanceShort(kmStr)}';
+  }
+}
+
+/// Pulsing record dot for the live REC chip (cheap: one 900 ms animation,
+/// no repaint of the map canvas).
+class _PulsingDot extends StatefulWidget {
+  final Color color;
+  const _PulsingDot({required this.color});
+
+  @override
+  State<_PulsingDot> createState() => _PulsingDotState();
+}
+
+class _PulsingDotState extends State<_PulsingDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 900))
+    ..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) => Container(
+        width: 9,
+        height: 9,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: widget.color.withValues(alpha: 0.45 + 0.55 * _c.value),
+          boxShadow: [
+            BoxShadow(
+                color: widget.color.withValues(alpha: 0.75), blurRadius: 8),
+          ],
+        ),
+      ),
+    );
   }
 }
