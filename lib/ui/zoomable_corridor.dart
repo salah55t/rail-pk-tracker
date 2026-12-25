@@ -41,6 +41,7 @@ import '../models/corridor.dart';
 import '../services/track_recorder_service.dart' show MapTrack;
 import '../services/waypoint_service.dart';
 import 'corridor_painter.dart';
+import 'liquid_glass.dart';
 
 /// Map orientation modes (OsmAnd naming, Google-Maps behavior).
 enum MapOrientMode { north, train, compass }
@@ -163,6 +164,16 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
   StreamSubscription<CompassEvent>? _compassSub;
   double? _compassHeadingDeg; // low-pass smoothed device heading
 
+  /// v1.4.6 compass accuracy gate: true while the magnetometer reports an
+  /// unreliable/low-quality status — the map keeps rotating with the last
+  /// good heading and the compass button shows the calibration hint
+  /// (amber ring + figure-8 tooltip).
+  bool _compassNeedsCalib = false;
+
+  /// Last bearing actually applied to the camera (radians) — reference for
+  /// the deadband so micro-jitter never rebuilds the matrix at 30 Hz.
+  double? _appliedBearingRad;
+
   late final AnimationController _anim = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 260));
 
@@ -262,18 +273,45 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
     }
   }
 
+  /// v1.4.6 precision compass pipeline (this app is Android-only, so the
+  /// plugin's Android accuracy semantics apply):
+  ///  - `headingForCamera` is preferred over `heading`: the plugin computes
+  ///    it for exactly this use (map camera) and it stays correct in
+  ///    landscape / split-screen because it is compensated by the CURRENT
+  ///    display rotation, while `heading` is portrait-fixed;
+  ///  - samples whose sensor accuracy is UNRELIABLE (0) are dropped and
+  ///    light the calibration hint; LOW (1) keeps the hint on;
+  ///  - an ADAPTIVE circular low-pass replaces the old fixed 0.25 alpha:
+  ///    small sensor noise is damped hard (calm needle) while a real turn
+  ///    passes through almost instantly (responsive) — the classic
+  ///    delta-adaptive heading filter;
+  ///  - a 0.4° deadband stops camera rebuilds for sub-jitter changes.
   void _onCompass(CompassEvent e) {
-    final h = e.heading;
+    final h = e.headingForCamera ?? e.heading;
     if (h == null || h.isNaN) return;
-    // Circular low-pass: calms the magnetometer jitter (heading-sensor
-    // practice) without adding lag you can feel.
+    final acc = e.accuracy;
+    if (acc != null && acc <= 0.0) {
+      // SENSOR_STATUS_UNRELIABLE — throw the sample away, ask to calibrate.
+      if (!_compassNeedsCalib && mounted) {
+        setState(() => _compassNeedsCalib = true);
+      }
+      return;
+    }
+    final lowQuality = acc != null && acc <= 1.0;
+    if (lowQuality != _compassNeedsCalib && mounted) {
+      setState(() => _compassNeedsCalib = lowQuality);
+    }
+    // Adaptive circular low-pass (alpha 0.10..0.65).
     final prev = _compassHeadingDeg;
-    _compassHeadingDeg = prev == null ? h : _lerpAngleDeg(prev, h, 0.25);
+    final delta = prev == null ? 180.0 : _angleDeltaDeg(prev, h).abs();
+    final alpha = (0.10 + delta / 45.0).clamp(0.10, 0.65).toDouble();
+    final smooth = prev == null ? h : _lerpAngleDeg(prev, h, alpha);
+    _compassHeadingDeg = smooth;
     if (_mode == MapOrientMode.compass &&
         !_manualActive &&
         !_gestureActive &&
         mounted) {
-      _applyBearing(_thetaForHeadingDeg(_compassHeadingDeg!));
+      _applyBearing(_thetaForHeadingDeg(smooth));
     }
   }
 
@@ -327,6 +365,14 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
   /// Instant bearing change keeping zoom + world center (compass stream).
   void _applyBearing(double theta) {
     if (_viewport == Size.zero || _proj == null) return;
+    // v1.4.6 deadband: skip sub-0.4° updates — kills the residual
+    // magnetometer micro-jitter without perceptible lag.
+    final applied = _appliedBearingRad;
+    if (applied != null &&
+        (theta - applied).abs() < 0.4 * math.pi / 180.0) {
+      return;
+    }
+    _appliedBearingRad = theta;
     final z =
         _matrix.getMaxScaleOnAxis().clamp(_minScale, _maxScale).toDouble();
     _setMatrix(
@@ -343,6 +389,7 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
   /// Smooth "rotate in place" — keeps zoom + world center, animates bearing.
   void _animateBearingTo(double theta) {
     if (_viewport == Size.zero || _proj == null) return;
+    _appliedBearingRad = theta; // keep the deadband reference truthful
     final z =
         _matrix.getMaxScaleOnAxis().clamp(_minScale, _maxScale).toDouble();
     _animateMatrix(
@@ -668,14 +715,19 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
               mode: _mode,
               manual: _manualActive,
               bearingRad: _bearing,
-              tooltip: _manualActive
-                  ? (l?.orientNorth ?? 'North up')
-                  : switch (_mode) {
-                      MapOrientMode.north => l?.orientNorth ?? 'North up',
-                      MapOrientMode.train => l?.orientTrain ?? 'Train heading up',
-                      MapOrientMode.compass =>
-                        l?.orientCompass ?? 'Phone compass up',
-                    },
+              calibrate: _compassNeedsCalib,
+              tooltip: _compassNeedsCalib
+                  ? (l?.compassCalibrate ??
+                      'Compass accuracy low — move the phone in a figure-8')
+                  : _manualActive
+                      ? (l?.orientNorth ?? 'North up')
+                      : switch (_mode) {
+                          MapOrientMode.north => l?.orientNorth ?? 'North up',
+                          MapOrientMode.train =>
+                            l?.orientTrain ?? 'Train heading up',
+                          MapOrientMode.compass =>
+                            l?.orientCompass ?? 'Phone compass up',
+                        },
               onTap: () {
                 if (_manualActive) {
                   _setMode(MapOrientMode.north);
@@ -692,7 +744,7 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
               mainAxisSize: MainAxisSize.min,
               children: [
                 // v1.4.5: track recorder — red while recording.
-                _RoundBtn(
+                LiquidGlassIconButton(
                   icon: widget.recording
                       ? Icons.stop_circle_outlined
                       : Icons.fiber_manual_record,
@@ -706,7 +758,7 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
                 ),
                 const SizedBox(height: 10),
                 // v1.4.5: saved tracks manager.
-                _RoundBtn(
+                LiquidGlassIconButton(
                   icon: Icons.timeline,
                   tooltip: l?.tracks ?? 'Tracks',
                   iconColor: widget.tracks.isEmpty
@@ -716,7 +768,7 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
                 ),
                 const SizedBox(height: 10),
                 // Reference points manager (v1.3.8).
-                _RoundBtn(
+                LiquidGlassIconButton(
                   icon: Icons.place,
                   tooltip: l?.refPoints ?? 'Reference points',
                   iconColor: widget.waypoints.isEmpty
@@ -726,14 +778,14 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
                 ),
                 const SizedBox(height: 10),
                 if (hasRaw)
-                  _RoundBtn(
+                  LiquidGlassIconButton(
                     icon: Icons.my_location,
                     tooltip: l?.locateMe ?? 'Show my position',
                     iconColor: const Color(0xFF2196F3),
                     onTap: _locate,
                   ),
                 if (hasRaw) const SizedBox(height: 10),
-                _RoundBtn(
+                LiquidGlassIconButton(
                   icon: Icons.center_focus_weak,
                   tooltip: l?.fullView ?? 'Full line view',
                   iconColor: Colors.white70,
@@ -750,10 +802,13 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
 
 /// Orientation button (Google-Maps compass): a rotating needle whenever the
 /// map is manually rotated (tap = back to north), otherwise the mode icon.
+/// v1.4.6: liquid-glass disc instead of the flat translucent circle, plus an
+/// amber ring + figure-8 hint while the magnetometer reports low accuracy.
 class _OrientButton extends StatelessWidget {
   final MapOrientMode mode;
   final bool manual;
   final double bearingRad;
+  final bool calibrate;
   final String tooltip;
   final VoidCallback onTap;
 
@@ -761,6 +816,7 @@ class _OrientButton extends StatelessWidget {
     required this.mode,
     required this.manual,
     required this.bearingRad,
+    required this.calibrate,
     required this.tooltip,
     required this.onTap,
   });
@@ -770,12 +826,16 @@ class _OrientButton extends StatelessWidget {
     final rotated = manual || bearingRad.abs() > 0.02;
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: Colors.black.withValues(alpha: 0.55),
-        shape: const CircleBorder(
-            side: BorderSide(color: Colors.white24, width: 1)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+      child: LiquidGlassPanel(
+        radius: 21,
+        padding: EdgeInsets.zero,
+        blur: 10,
+        border: calibrate
+            ? Border.all(
+                color: Colors.amber.withValues(alpha: 0.9), width: 1.6)
+            : null,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: SizedBox(
             width: 42,
@@ -862,21 +922,11 @@ class _RoundBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.black.withValues(alpha: 0.55),
-        shape: const CircleBorder(
-            side: BorderSide(color: Colors.white24, width: 1)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Icon(icon, size: 20, color: iconColor),
-          ),
-        ),
-      ),
+    return LiquidGlassIconButton(
+      icon: icon,
+      tooltip: tooltip,
+      iconColor: iconColor,
+      onTap: onTap,
     );
   }
 }
@@ -950,6 +1000,10 @@ double _lerpAngleDeg(double a, double b, double t) {
   final d = ((b - a) % 360 + 540) % 360 - 180;
   return (a + d * t + 360) % 360;
 }
+
+/// Shortest-path signed difference between two angles in degrees (-180..180).
+double _angleDeltaDeg(double a, double b) =>
+    ((b - a) % 360 + 540) % 360 - 180;
 
 /// Shortest-path circular interpolation of two angles in radians.
 double _lerpRad(double a, double b, double t) {

@@ -28,6 +28,16 @@ class ArrivalAlarmConfig {
   final String phone;
   final String messageTemplate;
 
+  /// v1.4.6: per-alarm ringtone (native content URI from RingtoneManager;
+  /// empty string = the device default alarm sound) and volume (10..100 %
+  /// of the alarm stream, 100 = full volume).
+  final String ringtoneUri;
+  final int volumePct;
+
+  /// Creation timestamp (ms) — keeps the persisted list stable across
+  /// restarts and serves as a fallback id.
+  final int createdAtMs;
+
   const ArrivalAlarmConfig({
     required this.stationOsmId,
     required this.stationNameAr,
@@ -40,6 +50,9 @@ class ArrivalAlarmConfig {
     required this.smsEnabled,
     required this.phone,
     required this.messageTemplate,
+    this.ringtoneUri = '',
+    this.volumePct = 100,
+    this.createdAtMs = 0,
   });
 }
 

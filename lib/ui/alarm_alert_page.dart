@@ -15,6 +15,7 @@ import 'package:rail_pk_tracker/l10n/app_localizations.dart';
 import '../providers/providers.dart';
 import '../services/arrival_alarm_service.dart';
 import 'corridor_painter.dart';
+import 'liquid_glass.dart';
 
 class AlarmAlertPage extends ConsumerStatefulWidget {
   const AlarmAlertPage({super.key});
@@ -100,14 +101,14 @@ class _AlarmAlertPageState extends ConsumerState<AlarmAlertPage>
                 ),
                 const SizedBox(height: 20),
                 if (event != null) ...[
-                  Container(
+                  // v1.4.6: liquid-glass SMS card.
+                  LiquidGlassPanel(
+                    radius: 14,
+                    blur: 14,
+                    tint: const Color(0xFF1A0505),
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                          color: CorridorPainter.neonRed.withValues(alpha: 0.5)),
-                    ),
+                    border: Border.all(
+                        color: CorridorPainter.neonRed.withValues(alpha: 0.5)),
                     child: Column(children: [
                       Row(children: [
                         Icon(_smsIcon(event.smsStatus),

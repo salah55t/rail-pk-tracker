@@ -192,6 +192,38 @@
   "alarmTargetStation": "Target station",
   "alarmTriggerDistance": "Alert distance before the station",
   "alarmSoundOn": "Alarm sound",
+  "alarmSoundOff": "No sound",
+  "@alarmSoundOff": {},
+  "alarmAddTitle": "Add a new alarm",
+  "@alarmAddTitle": {},
+  "alarmArmedCount": "Armed alarms ({n})",
+  "@alarmArmedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "alarmRemoveAlarm": "Remove this alarm",
+  "@alarmRemoveAlarm": {},
+  "alarmMaxReached": "Maximum {n} alarms — remove one to add another",
+  "@alarmMaxReached": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "alarmRingtone": "Ringtone",
+  "@alarmRingtone": {},
+  "alarmRingtoneDefault": "System default",
+  "@alarmRingtoneDefault": {},
+  "alarmVolume": "Ringtone volume",
+  "@alarmVolume": {},
+  "alarmTestSound": "Test the sound",
+  "@alarmTestSound": {},
+  "compassCalibrate": "Compass accuracy low — move the phone in a figure-8",
+  "@compassCalibrate": {},
   "alarmSmsOn": "Send an SMS on arrival",
   "alarmSmsPhone": "Recipient phone number",
   "alarmSmsMessage": "Message text",

@@ -27,6 +27,7 @@ import '../services/track_recorder_service.dart';
 import 'alarm_alert_page.dart';
 import 'alarm_screen.dart';
 import 'corridor_painter.dart';
+import 'liquid_glass.dart';
 import 'pairing_screen.dart';
 import 'settings_screen.dart';
 import 'status_panel.dart';
@@ -219,18 +220,31 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
       final l = AppLocalizations.of(context)!;
       final goOn = await showDialog<bool>(
         context: context,
-        builder: (_) => AlertDialog(
-          backgroundColor: const Color(0xFF101010),
-          title: Text(l.permissionNeeded),
-          content: Text(l.allowAllTheTime),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(l.cancel)),
-            FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(l.openSettings)),
-          ],
+        builder: (_) => Dialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          child: LiquidGlassDialog(
+            child: Column(mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(l.permissionNeeded,
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold,
+                      fontSize: 16)),
+              const SizedBox(height: 10),
+              Text(l.allowAllTheTime,
+                  style: TextStyle(
+                      color: Colors.grey.shade300, fontSize: 13.5)),
+              const SizedBox(height: 16),
+              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: Text(l.cancel)),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(l.openSettings)),
+              ]),
+            ]),
+          ),
         ),
       );
       if (goOn == true) {
@@ -711,16 +725,16 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
 
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 200),
-      child: Container(
+      // v1.4.6: liquid glass — the station panel frosts the map behind it.
+      child: LiquidGlassPanel(
+        radius: 12,
+        blur: 12,
+        tint: const Color(0xFF2A0A0A),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.72),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: red.withValues(alpha: 0.45), width: 1),
-          boxShadow: [
-            BoxShadow(color: red.withValues(alpha: 0.22), blurRadius: 18),
-          ],
-        ),
+        border: Border.all(color: red.withValues(alpha: 0.45), width: 1),
+        shadows: [
+          BoxShadow(color: red.withValues(alpha: 0.22), blurRadius: 18),
+        ],
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -782,50 +796,60 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
 
   /// Long-press on the map dropped a pin at (lat, lon): asks for a name and
   /// saves it (offline SharedPreferences). Empty name -> nothing saved.
+  /// v1.4.6: liquid-glass dialog (frosted map behind).
   Future<void> _showAddPointDialog(double lat, double lon) async {
     final l = AppLocalizations.of(context)!;
     final ctl = TextEditingController();
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF101010),
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(
-                color: CorridorPainter.neonGreen.withValues(alpha: 0.5))),
-        title: Text(l.addRefPoint),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(
-            controller: ctl,
-            autofocus: true,
-            maxLength: 40,
-            style: const TextStyle(color: Colors.white),
-            decoration: InputDecoration(
-              hintText: l.refPointName,
-              hintStyle: TextStyle(color: Colors.grey.shade600),
-              counterStyle: TextStyle(color: Colors.grey.shade600, fontSize: 10),
-              prefixIcon:
-                  const Icon(Icons.place, color: Color(0xFFFFC107), size: 20),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: LiquidGlassDialog(
+          child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(l.addRefPoint,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctl,
+              autofocus: true,
+              maxLength: 40,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: l.refPointName,
+                hintStyle: TextStyle(color: Colors.grey.shade600),
+                counterStyle:
+                    TextStyle(color: Colors.grey.shade600, fontSize: 10),
+                prefixIcon: const Icon(Icons.place,
+                    color: Color(0xFFFFC107), size: 20),
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}',
-              style: const TextStyle(
-                  fontSize: 11, fontFamily: 'monospace', color: Colors.white54),
+            const SizedBox(height: 6),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}',
+                style: const TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                    color: Colors.white54),
+              ),
             ),
-          ),
-        ]),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l.cancel)),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l.save)),
-        ],
+            const SizedBox(height: 14),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text(l.cancel)),
+              FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(l.save)),
+            ]),
+          ]),
+        ),
       ),
     );
     if (saved != true) return;
@@ -838,17 +862,17 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   }
 
   /// Reference-points management sheet: distance from the live position,
-  /// fly-to and delete for every saved pin.
+  /// fly-to and delete for every saved pin. v1.4.6: liquid-glass sheet.
   Future<void> _showWaypointsSheet() async {
     final l = AppLocalizations.of(context)!;
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0C0C0C),
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
       builder: (ctx) {
         // Consumer: the sheet rebuilds live when a point is deleted/added.
-        return Consumer(builder: (ctx, sheetRef, _) {
+        return LiquidGlassSheet(
+          child: Consumer(builder: (ctx, sheetRef, _) {
           final wps = sheetRef.watch(waypointsProvider).points;
           final snap = sheetRef.watch(snapStateProvider).asData?.value;
           final fixLat = snap?['raw_lat'] as double?;
@@ -944,7 +968,8 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
                 ),
             ]),
           );
-        });
+        }),
+        );
       },
     );
   }
@@ -983,6 +1008,7 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
 
   /// Asks for an optional track name right after the recording stops; the
   /// trip is already on disk at this point, cancelling simply deletes it.
+  /// v1.4.6: liquid-glass dialog.
   Future<void> _showTrackNameDialog(SavedTrack t) async {
     final l = AppLocalizations.of(context)!;
     final ctl = TextEditingController();
@@ -990,48 +1016,54 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     final kmStr = km < 1 ? km.toStringAsFixed(2) : km.toStringAsFixed(1);
     final keep = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF101010),
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(
-                color: CorridorPainter.neonGreen.withValues(alpha: 0.5))),
-        title: Text(l.trackSaved),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(
-            controller: ctl,
-            autofocus: true,
-            maxLength: 40,
-            style: const TextStyle(color: Colors.white),
-            decoration: InputDecoration(
-              hintText: l.trackName,
-              hintStyle: TextStyle(color: Colors.grey.shade600),
-              counterStyle:
-                  TextStyle(color: Colors.grey.shade600, fontSize: 10),
-              prefixIcon: const Icon(Icons.timeline,
-                  color: Color(0xFF00E5FF), size: 20),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: LiquidGlassDialog(
+          child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(l.trackSaved,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctl,
+              autofocus: true,
+              maxLength: 40,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: l.trackName,
+                hintStyle: TextStyle(color: Colors.grey.shade600),
+                counterStyle:
+                    TextStyle(color: Colors.grey.shade600, fontSize: 10),
+                prefixIcon: const Icon(Icons.timeline,
+                    color: Color(0xFF00E5FF), size: 20),
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              l.trackStats(kmStr, _fmtDuration(t.duration), t.points.length),
-              style: const TextStyle(
-                  fontSize: 11,
-                  fontFamily: 'monospace',
-                  color: Colors.white54),
+            const SizedBox(height: 6),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                l.trackStats(kmStr, _fmtDuration(t.duration), t.points.length),
+                style: const TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                    color: Colors.white54),
+              ),
             ),
-          ),
-        ]),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l.cancel)),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l.save)),
-        ],
+            const SizedBox(height: 14),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text(l.cancel)),
+              FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(l.save)),
+            ]),
+          ]),
+        ),
       ),
     );
     if (!mounted) return;
@@ -1052,7 +1084,7 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   }
 
   /// Top-centre REC chip while recording: pulsing red dot + elapsed time +
-  /// distance; tapping it stops and saves the trip.
+  /// distance; tapping it stops and saves the trip. v1.4.6: liquid glass.
   Widget _recordingChip(TrackRecorderService rec) {
     if (!rec.isRecording) return const SizedBox.shrink();
     final elMs =
@@ -1061,47 +1093,39 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     final km = rec.liveDistanceM / 1000.0;
     final kmStr = km < 1 ? km.toStringAsFixed(2) : km.toStringAsFixed(1);
     final red = CorridorPainter.neonRed;
-    return Material(
-      color: const Color(0xFF160404).withValues(alpha: 0.88),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: red.withValues(alpha: 0.65)),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: _toggleTrackRecording,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            _PulsingDot(color: red),
-            const SizedBox(width: 7),
-            Text('REC ${_fmtDuration(el)}',
-                style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white)),
-            const SizedBox(width: 8),
-            Text('$kmStr km',
-                style: TextStyle(
-                    fontFamily: 'monospace', fontSize: 11, color: red)),
-          ]),
-        ),
-      ),
+    return LiquidGlassPill(
+      tint: const Color(0xFF2A0A0A),
+      radius: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      onTap: _toggleTrackRecording,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        _PulsingDot(color: red),
+        const SizedBox(width: 7),
+        Text('REC ${_fmtDuration(el)}',
+            style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: Colors.white)),
+        const SizedBox(width: 8),
+        Text('$kmStr km',
+            style: TextStyle(
+                fontFamily: 'monospace', fontSize: 11, color: red)),
+      ]),
     );
   }
 
   /// Saved-tracks sheet: name (or start date), distance · duration · points,
-  /// visibility toggle, fly-to and delete.
+  /// visibility toggle, fly-to and delete. v1.4.6: liquid-glass sheet.
   Future<void> _showTracksSheet() async {
     final l = AppLocalizations.of(context)!;
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0C0C0C),
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
       builder: (ctx) {
-        return Consumer(builder: (ctx, sheetRef, _) {
+        return LiquidGlassSheet(
+          child: Consumer(builder: (ctx, sheetRef, _) {
           final rec = sheetRef.watch(trackRecorderProvider);
           final list = rec.tracks;
           return SafeArea(
@@ -1211,7 +1235,8 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
                 ),
             ]),
           );
-        });
+        }),
+        );
       },
     );
   }
@@ -1230,45 +1255,35 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
 
   /// v1.4.4: small pill pinned to the RIGHT edge that folds/unfolds the
   /// status strip — the strip slides down vertically when opened.
+  /// v1.4.6: liquid-glass pill.
   Widget _stripToggleButton(AppLocalizations l) {
     final c =
         _stripOpen ? CorridorPainter.neonGreen : Colors.grey.shade600;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => setState(() => _stripOpen = !_stripOpen),
-        child: Container(
-          padding:
-              const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: c.withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: c.withValues(alpha: 0.45)),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(
-                _stripOpen
-                    ? Icons.visibility_off_outlined
-                    : Icons.query_stats,
-                size: 13,
-                color: c),
-            const SizedBox(width: 5),
-            Text(l.statusStrip,
-                style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: c)),
-            const SizedBox(width: 2),
-            Icon(
-                _stripOpen
-                    ? Icons.keyboard_arrow_up
-                    : Icons.keyboard_arrow_down,
-                size: 15,
-                color: c),
-          ]),
-        ),
-      ),
+    return LiquidGlassPill(
+      radius: 14,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      onTap: () => setState(() => _stripOpen = !_stripOpen),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(
+            _stripOpen
+                ? Icons.visibility_off_outlined
+                : Icons.query_stats,
+            size: 13,
+            color: c),
+        const SizedBox(width: 5),
+        Text(l.statusStrip,
+            style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: c)),
+        const SizedBox(width: 2),
+        Icon(
+            _stripOpen
+                ? Icons.keyboard_arrow_up
+                : Icons.keyboard_arrow_down,
+            size: 15,
+            color: c),
+      ]),
     );
   }
 
@@ -1476,7 +1491,8 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
                 color: offTrack ? Colors.blueGrey.shade100 : Colors.white70),
           ),
           const SizedBox(height: 2),
-          // Armed arrival alarm: green line with the target + live distance.
+          // v1.4.6: armed arrival alarms — green line with the nearest
+          // target + live distance; the [n] prefix tells how many are armed.
           if (alarmSvc.isArmed && alarmSvc.config != null) ...[
             const SizedBox(height: 2),
             Row(children: [
@@ -1549,13 +1565,13 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         ? '  ·  ${l.acqSats('$satsView/${satsUsed ?? 0}')}'
         : '';
     final accent = Colors.orange.shade600;
-    return Container(
+    // v1.4.6: liquid-glass acquisition banner.
+    return LiquidGlassPanel(
+      radius: 10,
+      blur: 12,
+      tint: const Color(0xFF2A1C05),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: accent.withValues(alpha: 0.55), width: 1),
-      ),
+      border: Border.all(color: accent.withValues(alpha: 0.55), width: 1),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           SizedBox(
@@ -1580,7 +1596,8 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     );
   }
 
-  /// One-line HUD summary of the armed alarm: target + live distance.
+  /// One-line HUD summary of the armed alarms: how many armed + the NEAREST
+  /// target + its live distance (v1.4.6 multi-alarm).
   String _armedHudText(ArrivalAlarmService svc, AppLocalizations l) {
     final cfg = svc.config!;
     final lang = Localizations.localeOf(context).languageCode;
@@ -1589,11 +1606,13 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         : (cfg.stationNameFr.isNotEmpty
             ? cfg.stationNameFr
             : cfg.stationNameAr);
+    final n = svc.armedCount;
+    final prefix = n > 1 ? '[$n] ' : '';
     final d = svc.distanceM;
-    if (d == null) return l.alarmArmedFor(label);
+    if (d == null) return '$prefix${l.alarmArmedFor(label)}';
     final km = d / 1000;
     final kmStr = km < 0.1 ? km.toStringAsFixed(2) : km.toStringAsFixed(1);
-    return '${l.alarmArmedFor(label)} · ${l.alarmDistanceShort(kmStr)}';
+    return '$prefix${l.alarmArmedFor(label)} · ${l.alarmDistanceShort(kmStr)}';
   }
 }
 

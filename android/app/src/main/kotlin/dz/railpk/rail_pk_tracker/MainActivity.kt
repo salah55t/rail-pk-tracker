@@ -315,7 +315,9 @@ class MainActivity : FlutterActivity() {
                         AlarmSupport.startRinger(
                             this,
                             call.argument<String>("title") ?: "",
-                            call.argument<String>("body") ?: ""
+                            call.argument<String>("body") ?: "",
+                            call.argument<String>("soundUri"),
+                            call.argument<Int>("volumePct") ?: 100
                         )
                     } catch (t: Throwable) {
                         Diagnostics.append(this, "alarm", "startRinger failed: $t")
@@ -331,6 +333,30 @@ class MainActivity : FlutterActivity() {
                         false
                     }
                     result.success(ok)
+                }
+                // v1.4.6: 2.5 s ringtone preview at the chosen volume.
+                "testSound" -> {
+                    val ok = try {
+                        AlarmSupport.testSound(
+                            this,
+                            call.argument<String>("soundUri") ?: "",
+                            call.argument<Int>("volumePct") ?: 100
+                        )
+                    } catch (t: Throwable) {
+                        Diagnostics.append(this, "alarm", "testSound failed: $t")
+                        false
+                    }
+                    result.success(ok)
+                }
+                // v1.4.6: device alarm ringtones for the per-alarm picker.
+                "listRingtones" -> {
+                    val ringtones = try {
+                        AlarmSupport.listRingtones(this)
+                    } catch (t: Throwable) {
+                        Diagnostics.append(this, "alarm", "listRingtones channel failed: $t")
+                        emptyList<Map<String, String>>()
+                    }
+                    result.success(ringtones)
                 }
                 "hasSmsPermission" -> {
                     result.success(AlarmSupport.hasSmsPermission(this))

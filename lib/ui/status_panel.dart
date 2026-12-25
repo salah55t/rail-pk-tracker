@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'corridor_painter.dart';
+import 'liquid_glass.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/providers.dart';
 import '../services/tracking_service_control.dart';
@@ -375,13 +376,13 @@ class _StatusPanelState extends ConsumerState<StatusPanel> {
         color: Colors.white.withValues(alpha: 0.10));
 
     // One line, ~25 px: vertical padding 4 + tallest cell (~17 px).
-    return Container(
+    // v1.4.6: liquid glass — the strip frosts the HUD surface behind it.
+    return LiquidGlassPanel(
+      radius: 10,
+      blur: 10,
       padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
-      ),
+      tint: Colors.white,
+      shadows: const [],
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [

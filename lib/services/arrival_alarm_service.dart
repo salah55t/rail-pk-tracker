@@ -1,5 +1,6 @@
-/// Arrival alarm service: rings when the train approaches the target
-/// station and (optionally) sends an SMS to a chosen phone number.
+/// Arrival alarm service (v1.4.6: MULTIPLE alarms + per-alarm ringtone,
+/// volume and message). Rings when the train approaches any armed target
+/// and (optionally) sends an SMS.
 ///
 /// Architecture (mirrors the crash-fix philosophy of TrackingController):
 ///   - Evaluation runs on the position updates that ALREADY flow into the
@@ -9,11 +10,14 @@
 ///     native layer (AlarmSupport.kt) behind a guarded MethodChannel: every
 ///     call is try/catch'd and a failure can only degrade the alarm (e.g.
 ///     no sound) — it can never crash the app.
-///   - State is persisted in SharedPreferences so an armed alarm survives
-///     an app restart (it resumes watching as soon as tracking restarts).
+///   - State is persisted in SharedPreferences (`alarms_v2` JSON list) so
+///     armed alarms survive an app restart. The v1 single-alarm keys are
+///     migrated automatically on first load.
 library;
 
 import 'dart:async';
+
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +27,30 @@ import 'alarm_logic.dart';
 
 /// What happened to the SMS part when the alarm fired.
 enum AlarmSmsStatus { notRequested, queued, failed, noPermission }
+
+/// One ringtone offered by the device (native RingtoneManager, alarm type).
+class RingtoneOption {
+  final String title;
+  final String uri;
+  const RingtoneOption({required this.title, required this.uri});
+}
+
+/// One armed alarm: its config + the live state machine + the live distance.
+class ArmedAlarm {
+  final String id;
+  final ArrivalAlarmConfig config;
+  final ArrivalAlarmLogic logic;
+
+  /// Live distance to the target (meters), null until a fix arrives.
+  double? distanceM;
+
+  ArmedAlarm({required this.id, required this.config})
+      : logic = ArrivalAlarmLogic(config)..reset();
+
+  String get label => config.stationNameAr.isNotEmpty
+      ? config.stationNameAr
+      : config.stationNameFr;
+}
 
 class ArrivalAlarmEvent {
   final String stationLabel; // display name at fire time
@@ -47,7 +75,7 @@ class ArrivalAlarmEvent {
 class ArrivalAlarmService extends ChangeNotifier {
   static const _ch = MethodChannel('dz.railpk.rail_pk_tracker/alarm');
 
-  // SharedPreferences keys.
+  // Legacy v1 keys (read once for migration).
   static const _kArmed = 'alarm_armed';
   static const _kOsmId = 'alarm_osm_id';
   static const _kNameAr = 'alarm_name_ar';
@@ -56,81 +84,113 @@ class ArrivalAlarmService extends ChangeNotifier {
   static const _kLon = 'alarm_lon';
   static const _kPk = 'alarm_pk_m';
   static const _kThreshold = 'alarm_threshold_m';
-  static const _kSound = 'alarm_sound';
   static const _kSms = 'alarm_sms_enabled';
   static const _kPhone = 'alarm_phone';
   static const _kMsg = 'alarm_message';
 
-  ArrivalAlarmLogic? _logic;
+  /// v2 storage: the whole armed list as one JSON blob.
+  static const _kAlarmsV2 = 'alarms_v2';
+
+  /// Hard cap so the HUD stays readable and evaluation stays cheap.
+  static const int maxAlarms = 6;
+
+  final List<ArmedAlarm> _alarms = [];
   bool _loaded = false;
-  bool _soundEnabled = true;
-  bool _smsEnabled = false;
-  String _phone = '';
-  String _messageTemplate = '';
-  double _thresholdM = 1000;
 
-  /// Live distance to the target (meters) — updated by the position hook
-  /// while armed; null when no fix is available yet.
-  double? distanceM;
-
-  /// Set when the alarm fires; consumed by the UI which shows the
+  /// Set when an alarm fires; consumed by the UI which shows the
   /// full-screen alert page, then cleared via [dismissAlert].
   ArrivalAlarmEvent? pendingEvent;
 
   /// Last fired event (kept for the "last event" card in the setup screen).
   ArrivalAlarmEvent? lastEvent;
 
-  bool get isArmed => _logic != null && !_logic!.fired;
+  bool get isArmed => _alarms.isNotEmpty;
   bool get loaded => _loaded;
-  bool get soundEnabled => _soundEnabled;
-  bool get smsEnabled => _smsEnabled;
-  String get phone => _phone;
-  String get messageTemplate => _messageTemplate;
-  double get thresholdM => _thresholdM;
 
-  /// Station info of the current (or last) armed config — for the UI.
-  ArrivalAlarmConfig? get config => _logic?.config;
+  /// Armed alarms (nearest-distance ordering is the UI's job).
+  List<ArmedAlarm> get alarms => List.unmodifiable(_alarms);
+  int get armedCount => _alarms.length;
+
+  /// Nearest armed alarm (null when none armed) — powers the HUD line.
+  ArmedAlarm? get nearest {
+    ArmedAlarm? best;
+    var bestD = double.infinity;
+    for (final a in _alarms) {
+      final d = a.distanceM;
+      if (d != null && d < bestD) {
+        bestD = d;
+        best = a;
+      }
+    }
+    return best ?? (_alarms.isEmpty ? null : _alarms.first);
+  }
+
+  /// Live distance to the nearest target (meters) — HUD compatibility.
+  double? get distanceM => nearest?.distanceM;
+
+  /// Config of the nearest armed alarm (compatibility for simple callers).
+  ArrivalAlarmConfig? get config => nearest?.config;
 
   /// Entry point called by [TrackingController.onStateUpdate] on every snap
   /// state push (~1 Hz while tracking). Fully guarded: a failure here can
   /// never affect tracking.
   void evaluateState(Map<String, dynamic> state) {
     try {
-      final logic = _logic;
-      if (logic == null || logic.fired) return;
-      // NOTE: no boolean alias for the null check — Dart only promotes the
-      // locals when they are checked directly in the condition.
+      if (_alarms.isEmpty) return;
       final lat = (state['raw_lat'] as num?)?.toDouble();
       final lon = (state['raw_lon'] as num?)?.toDouble();
       if (lat == null || lon == null || (lat == 0 && lon == 0)) {
-        if (distanceM != null) {
-          distanceM = null;
-          notifyListeners();
+        var changed = false;
+        for (final a in _alarms) {
+          if (a.distanceM != null) {
+            a.distanceM = null;
+            changed = true;
+          }
         }
+        if (changed) notifyListeners();
         return;
       }
-      final d = logic.distanceToStationM(lat, lon);
-      final changed = distanceM == null || (distanceM! - d).abs() > 5;
-      distanceM = d;
-      final r = logic.evaluate(lat: lat, lon: lon);
-      if (r == AlarmEval.fired) {
-        unawaited(_fire());
-      } else if (changed && !logic.fired) {
-        notifyListeners();
+      String? firedId;
+      var changed = false;
+      for (final a in _alarms) {
+        final d = a.logic.distanceToStationM(lat, lon);
+        if (a.distanceM == null || (a.distanceM! - d).abs() > 5) changed = true;
+        a.distanceM = d;
+        if (firedId == null && a.logic.evaluate(lat: lat, lon: lon) == AlarmEval.fired) {
+          firedId = a.id;
+        }
       }
+      // Nearest-first ordering for the UI list.
+      _alarms.sort((x, y) {
+        final dx = x.distanceM ?? double.infinity;
+        final dy = y.distanceM ?? double.infinity;
+        return dx.compareTo(dy);
+      });
+      if (firedId != null) {
+        final fired = _alarms.firstWhere((a) => a.id == firedId,
+            orElse: () => _alarms.first);
+        _alarms.remove(fired);
+        // Fire-and-forget: evaluateState runs on the snap-state path and
+        // must never await (the alarm side-effects are async by design).
+        unawaited(_fire(fired.config));
+        return;
+      }
+      if (changed) notifyListeners();
     } catch (e) {
       debugPrint('ALARM: evaluate failed: $e');
     }
   }
 
-  /// Arms the alarm with a new configuration. Returns null on success or an
-  /// error code string for the UI ('invalid_phone').
+  /// Arms a NEW alarm (the list supports several at once). Returns null on
+  /// success or an error code string for the UI ('invalid_phone',
+  /// 'max_alarms').
   Future<String?> arm(ArrivalAlarmConfig config) async {
     try {
       final phone = config.smsEnabled
           ? ArrivalAlarmLogic.normalizePhone(config.phone)
           : '';
       if (config.smsEnabled && phone.isEmpty) return 'invalid_phone';
+      if (_alarms.length >= maxAlarms) return 'max_alarms';
       final cfg = ArrivalAlarmConfig(
         stationOsmId: config.stationOsmId,
         stationNameAr: config.stationNameAr,
@@ -143,17 +203,17 @@ class ArrivalAlarmService extends ChangeNotifier {
         smsEnabled: config.smsEnabled && phone.isNotEmpty,
         phone: phone,
         messageTemplate: config.messageTemplate,
+        ringtoneUri: config.ringtoneUri,
+        volumePct: config.volumePct,
       );
-      _logic = ArrivalAlarmLogic(cfg);
-      _logic!.reset();
-      distanceM = null;
-      _soundEnabled = cfg.soundEnabled;
-      _smsEnabled = cfg.smsEnabled;
-      _phone = cfg.phone;
-      _messageTemplate = cfg.messageTemplate;
-      _thresholdM = cfg.thresholdM;
+      final a = ArmedAlarm(
+        id: 'al_${DateTime.now().millisecondsSinceEpoch}',
+        config: cfg,
+      );
+      _alarms.add(a);
+      // Newest last; the sort in evaluateState re-orders by distance anyway.
       pendingEvent = null;
-      await _persist(armed: true, cfg: cfg);
+      await _persist();
       notifyListeners();
       return null;
     } catch (e) {
@@ -162,16 +222,21 @@ class ArrivalAlarmService extends ChangeNotifier {
     }
   }
 
-  /// Disarms (stops watching, no ringer change — the ringer only runs with
-  /// the alert page open).
+  /// Removes ONE armed alarm (by id).
+  Future<void> removeAlarm(String id) async {
+    final n = _alarms.length;
+    _alarms.removeWhere((a) => a.id == id);
+    if (_alarms.length == n) return;
+    await _persist();
+    notifyListeners();
+  }
+
+  /// Removes every armed alarm (the old "disarm" semantics).
   Future<void> disarm() async {
-    _logic = null;
-    distanceM = null;
+    if (_alarms.isEmpty) return;
+    _alarms.clear();
     pendingEvent = null;
-    try {
-      final p = await SharedPreferences.getInstance();
-      await p.setBool(_kArmed, false);
-    } catch (_) {}
+    await _persist();
     notifyListeners();
   }
 
@@ -180,6 +245,39 @@ class ArrivalAlarmService extends ChangeNotifier {
     try {
       await _ch.invokeMethod('stopRinger').timeout(const Duration(seconds: 3));
     } catch (_) {}
+  }
+
+  /// Plays the chosen ringtone for ~3 s at the chosen volume (native, no
+  /// notification/vibration) so the user can preview before arming.
+  Future<void> testSound(String ringtoneUri, int volumePct) async {
+    try {
+      await _ch.invokeMethod('testSound', {
+        'soundUri': ringtoneUri,
+        'volumePct': volumePct,
+      }).timeout(const Duration(seconds: 3));
+    } catch (_) {}
+  }
+
+  /// Device alarm ringtones (native RingtoneManager). Empty list = the
+  /// picker falls back to the single "system default" option.
+  Future<List<RingtoneOption>> listRingtones() async {
+    try {
+      final r = await _ch
+          .invokeMethod<List<dynamic>>('listRingtones')
+          .timeout(const Duration(seconds: 5));
+      return (r ?? const [])
+          .whereType<Map>()
+          .map((e) => e.cast<String, dynamic>())
+          .where((e) => (e['uri'] as String? ?? '').isNotEmpty)
+          .map((e) => RingtoneOption(
+                title: e['title'] as String? ?? '',
+                uri: e['uri'] as String,
+              ))
+          .toList();
+    } catch (e) {
+      debugPrint('ALARM: listRingtones failed: $e');
+      return const [];
+    }
   }
 
   /// Clears the pending alert (called when the alert page closes).
@@ -228,15 +326,10 @@ class ArrivalAlarmService extends ChangeNotifier {
 
   // ---------------------------------------------------------------------
 
-  Future<void> _fire() async {
-    final cfg = _logic?.config;
-    if (cfg == null) return;
-    // One-shot: disarm immediately so nothing re-fires.
-    _logic = null;
-    distanceM = null;
+  Future<void> _fire(ArrivalAlarmConfig cfg) async {
+    // One-shot: the fired alarm is already removed by the caller.
     try {
-      final p = await SharedPreferences.getInstance();
-      await p.setBool(_kArmed, false);
+      await _persist();
     } catch (_) {}
 
     final label = cfg.stationNameAr.isNotEmpty ? cfg.stationNameAr : cfg.stationNameFr;
@@ -247,12 +340,15 @@ class ArrivalAlarmService extends ChangeNotifier {
     final msg = ArrivalAlarmLogic.composeMessage(
         cfg.messageTemplate, label, pk, '$hh:$mm');
 
-    // Sound + wake + bring-to-front (native, fully guarded).
+    // Sound + wake + bring-to-front (native, fully guarded) with the
+    // PER-ALARM ringtone and volume (v1.4.6).
     if (cfg.soundEnabled) {
       try {
         await _ch.invokeMethod('startRinger', {
           'title': label,
           'body': msg,
+          'soundUri': cfg.ringtoneUri,
+          'volumePct': cfg.volumePct,
         }).timeout(const Duration(seconds: 5));
       } catch (e) {
         debugPrint('ALARM: ringer start failed: $e');
@@ -306,40 +402,86 @@ class ArrivalAlarmService extends ChangeNotifier {
     }
   }
 
-  Future<void> _persist({required bool armed, ArrivalAlarmConfig? cfg}) async {
+  // ---------------------------------------------------------------------
+  // Persistence (v2 JSON list + v1 migration)
+  // ---------------------------------------------------------------------
+
+  Map<String, dynamic> _cfgToJson(ArmedAlarm a) {
+    final c = a.config;
+    return {
+      'id': a.id,
+      'osmId': c.stationOsmId,
+      'nameAr': c.stationNameAr,
+      'nameFr': c.stationNameFr,
+      'lat': c.stationLat,
+      'lon': c.stationLon,
+      'pk': c.stationPkM,
+      'threshold': c.thresholdM,
+      'sound': c.soundEnabled,
+      'ringtoneUri': c.ringtoneUri,
+      'volumePct': c.volumePct,
+      'sms': c.smsEnabled,
+      'phone': c.phone,
+      'msg': c.messageTemplate,
+      'created': c.createdAtMs,
+    };
+  }
+
+  ArrivalAlarmConfig _cfgFromJson(Map<String, dynamic> j) => ArrivalAlarmConfig(
+        stationOsmId: (j['osmId'] as num?)?.toInt() ?? 0,
+        stationNameAr: j['nameAr'] as String? ?? '',
+        stationNameFr: j['nameFr'] as String? ?? '',
+        stationLat: (j['lat'] as num?)?.toDouble() ?? 0,
+        stationLon: (j['lon'] as num?)?.toDouble() ?? 0,
+        stationPkM: (j['pk'] as num?)?.toDouble() ?? 0,
+        thresholdM: (j['threshold'] as num?)?.toDouble() ?? 1000,
+        soundEnabled: j['sound'] != false,
+        smsEnabled: j['sms'] == true,
+        phone: j['phone'] as String? ?? '',
+        messageTemplate: j['msg'] as String? ?? '',
+        ringtoneUri: j['ringtoneUri'] as String? ?? '',
+        volumePct: (j['volumePct'] as num?)?.toInt() ?? 100,
+        createdAtMs: (j['created'] as num?)?.toInt() ?? 0,
+      );
+
+  Future<void> _persist() async {
     try {
       final p = await SharedPreferences.getInstance();
-      await p.setBool(_kArmed, armed);
-      if (cfg != null) {
-        await p.setInt(_kOsmId, cfg.stationOsmId);
-        await p.setString(_kNameAr, cfg.stationNameAr);
-        await p.setString(_kNameFr, cfg.stationNameFr);
-        await p.setDouble(_kLat, cfg.stationLat);
-        await p.setDouble(_kLon, cfg.stationLon);
-        await p.setDouble(_kPk, cfg.stationPkM);
-        await p.setDouble(_kThreshold, cfg.thresholdM);
-        await p.setBool(_kSound, cfg.soundEnabled);
-        await p.setBool(_kSms, cfg.smsEnabled);
-        await p.setString(_kPhone, cfg.phone);
-        await p.setString(_kMsg, cfg.messageTemplate);
-      }
+      await p.setString(
+          _kAlarmsV2,
+          jsonEncode(
+              {'v': 2, 'alarms': _alarms.map(_cfgToJson).toList()}));
     } catch (e) {
       debugPrint('ALARM: persist failed: $e');
     }
   }
 
-  /// Restores the last configuration (and an armed-not-yet-fired alarm)
+  /// Restores the armed list (and migrates the legacy single-alarm keys)
   /// after an app restart. Never throws.
   Future<void> load() async {
     try {
       final p = await SharedPreferences.getInstance();
-      _soundEnabled = p.getBool(_kSound) ?? true;
-      _smsEnabled = p.getBool(_kSms) ?? false;
-      _phone = p.getString(_kPhone) ?? '';
-      _messageTemplate = p.getString(_kMsg) ?? '';
-      _thresholdM = p.getDouble(_kThreshold) ?? 1000;
-      final armed = p.getBool(_kArmed) ?? false;
-      if (armed) {
+      final raw = p.getString(_kAlarmsV2);
+      if (raw != null && raw.isNotEmpty) {
+        final j = jsonDecode(raw);
+        final list = (j['alarms'] as List?) ?? const [];
+        for (final e in list.whereType<Map>()) {
+          try {
+            final cfg = _cfgFromJson(e.cast<String, dynamic>());
+            if (cfg.stationLat != 0 || cfg.stationLon != 0) {
+              _alarms.add(ArmedAlarm(
+                id: (e['id'] as String?)?.isNotEmpty == true
+                    ? e['id'] as String
+                    : 'al_${(e['created'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch}',
+                config: cfg,
+              ));
+            }
+          } catch (_) {
+            // one broken row must not lose the others
+          }
+        }
+      } else if (p.getBool(_kArmed) == true) {
+        // v1 → v2 migration: the single armed alarm becomes a list entry.
         final cfg = ArrivalAlarmConfig(
           stationOsmId: p.getInt(_kOsmId) ?? 0,
           stationNameAr: p.getString(_kNameAr) ?? '',
@@ -348,16 +490,19 @@ class ArrivalAlarmService extends ChangeNotifier {
           stationLon: p.getDouble(_kLon) ?? 0,
           stationPkM: p.getDouble(_kPk) ?? 0,
           thresholdM: p.getDouble(_kThreshold) ?? 1000,
-          soundEnabled: _soundEnabled,
-          smsEnabled: _smsEnabled,
-          phone: _phone,
-          messageTemplate:
-              _messageTemplate.isNotEmpty ? _messageTemplate : '',
+          soundEnabled: true,
+          smsEnabled: p.getBool(_kSms) ?? false,
+          phone: p.getString(_kPhone) ?? '',
+          messageTemplate: p.getString(_kMsg) ?? '',
         );
         if (cfg.stationLat != 0 || cfg.stationLon != 0) {
-          _logic = ArrivalAlarmLogic(cfg);
-          _logic!.reset();
+          _alarms.add(ArmedAlarm(
+            id: 'al_${DateTime.now().millisecondsSinceEpoch}',
+            config: cfg,
+          ));
+          await _persist();
         }
+        await p.setBool(_kArmed, false);
       }
     } catch (e) {
       debugPrint('ALARM: load failed: $e');

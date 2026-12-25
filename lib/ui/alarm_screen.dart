@@ -1,8 +1,15 @@
 // ignore_for_file: deprecated_member_use
 
-/// Arrival alarm setup: choose the target station, the alert distance, the
-/// alarm sound and an optional automatic SMS to a phone number. Shows the
-/// live distance while armed and the outcome of the last alarm.
+/// Arrival alarm setup (v1.4.6: MULTIPLE alarms + per-alarm ringtone,
+/// volume and message). Choose the target station, the alert distance, the
+/// ringtone from the device's alarm sounds, its volume (with a live
+/// preview), and an optional automatic SMS with a custom message — then
+/// arm it. Every armed alarm is a card with its own live distance, settings
+/// summary and a per-alarm remove button (up to 6 alarms at once).
+///
+/// The live distance comes from the alarm service state (updated ~1 Hz
+/// while tracking runs), and the last-fired event stays visible at the
+/// bottom. All surfaces are liquid glass (v1.4.6 design system).
 library;
 
 import 'package:flutter/material.dart';
@@ -15,6 +22,7 @@ import '../services/arrival_alarm_service.dart';
 import '../services/alarm_logic.dart';
 import '../services/geo_utils.dart';
 import 'corridor_painter.dart';
+import 'liquid_glass.dart';
 
 class AlarmScreen extends ConsumerStatefulWidget {
   const AlarmScreen({super.key});
@@ -29,6 +37,13 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
   bool _sound = true;
   bool _sms = false;
   bool _prefilled = false;
+
+  // v1.4.6 per-alarm sound settings.
+  List<RingtoneOption> _ringtones = const [];
+  bool _ringtonesLoaded = false;
+  String _ringtoneUri = ''; // '' = device default alarm sound
+  double _volume = 100;
+
   String? _info; // non-blocking hint under the arm button
   final _phoneCtl = TextEditingController();
   final _msgCtl = TextEditingController();
@@ -41,19 +56,19 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
   }
 
   void _prefillFromService(ArrivalAlarmService svc, AppLocalizations l) {
-    // Wait until the persisted config has been restored, then prefill once.
+    // Wait until the persisted alarms have been restored, then prefill once
+    // from the nearest armed alarm (or sane defaults for a fresh install).
     if (_prefilled || !svc.loaded) return;
     _prefilled = true;
-    _sound = svc.soundEnabled;
-    _sms = svc.smsEnabled;
-    _threshold = svc.thresholdM;
-    if (svc.phone.isNotEmpty) _phoneCtl.text = svc.phone;
-    _msgCtl.text = svc.messageTemplate.isNotEmpty
-        ? svc.messageTemplate
-        : l.alarmDefaultMessage('{station}', '{pk}', '{time}');
     final cfg = svc.config;
+    _threshold = cfg?.thresholdM ?? 1000;
+    _sms = cfg?.smsEnabled ?? false;
+    if (cfg?.phone.isNotEmpty ?? false) _phoneCtl.text = cfg!.phone;
+    _msgCtl.text = (cfg?.messageTemplate.isNotEmpty ?? false)
+        ? cfg!.messageTemplate
+        : l.alarmDefaultMessage('{station}', '{pk}', '{time}');
     if (cfg != null) {
-      // Preselect the previously armed station.
+      // Preselect the previously armed station so "arm again" is one tap.
       final corridorAsync = ref.read(corridorProvider).asData;
       if (corridorAsync != null) {
         for (final s in corridorAsync.value.stations) {
@@ -64,6 +79,26 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
         }
       }
     }
+  }
+
+  /// Lazily fetches the device alarm ringtones (native RingtoneManager).
+  /// Empty list -> the picker offers only the "system default" option.
+  Future<void> _loadRingtones() async {
+    if (_ringtonesLoaded) return;
+    _ringtonesLoaded = true;
+    try {
+      final list = await ref.read(arrivalAlarmProvider).listRingtones();
+      if (mounted) setState(() => _ringtones = list);
+    } catch (_) {
+      // Non-fatal: the default option still works.
+    }
+  }
+
+  String _ringtoneTitle(String uri) {
+    for (final r in _ringtones) {
+      if (r.uri == uri) return r.title;
+    }
+    return '';
   }
 
   String _stationLabel(Station s, String lang) {
@@ -78,6 +113,11 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
     final lang = Localizations.localeOf(context).languageCode;
     setState(() => _info = null);
 
+    if (svc.armedCount >= ArrivalAlarmService.maxAlarms) {
+      setState(() =>
+          _info = l.alarmMaxReached(ArrivalAlarmService.maxAlarms));
+      return;
+    }
     if (_station == null) {
       setState(() => _info = l.alarmNeedStation);
       return;
@@ -111,16 +151,26 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
       smsEnabled: _sms,
       phone: phone,
       messageTemplate: msg,
+      ringtoneUri: _sound ? _ringtoneUri : '',
+      volumePct: _sound ? _volume.round().clamp(10, 100) : 100,
+      createdAtMs: DateTime.now().millisecondsSinceEpoch,
     ));
     if (!mounted) return;
     if (err == 'invalid_phone') {
       setState(() => _info = l.alarmInvalidPhone);
       return;
     }
+    if (err == 'max_alarms') {
+      setState(() =>
+          _info = l.alarmMaxReached(ArrivalAlarmService.maxAlarms));
+      return;
+    }
     if (err != null) {
       setState(() => _info = err);
       return;
     }
+    // Armed OK: reset the station so the NEXT alarm is chosen deliberately.
+    setState(() => _station = null);
     // Heads-up when arming INSIDE the zone: edge-triggered, so the alarm
     // fires only after leaving + approaching again.
     if (controller.isRunning) {
@@ -151,9 +201,11 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
     final lang = Localizations.localeOf(context).languageCode;
     final svc = ref.watch(arrivalAlarmProvider);
     _prefillFromService(svc, l);
+    if (_sound) _loadRingtones();
     final corridorAsync = ref.watch(corridorProvider);
     final stations = corridorAsync.asData?.value.stations ?? const <Station>[];
     final tracking = ref.watch(trackingControllerProvider).isRunning;
+    final atMax = svc.armedCount >= ArrivalAlarmService.maxAlarms;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -173,15 +225,33 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
                 style: TextStyle(color: Colors.grey.shade400, fontSize: 13.5)),
             const SizedBox(height: 16),
 
-            // ---- Armed status card ----
-            if (svc.isArmed && svc.config != null) ...[
-              _armedCard(l, lang, svc),
-              const SizedBox(height: 16),
+            // ---- Armed alarms (v1.4.6: several at once) ----
+            if (svc.alarms.isNotEmpty) ...[
+              _sectionTitle(l.alarmArmedCount(svc.armedCount)),
+              const SizedBox(height: 8),
+              for (final a in svc.alarms) ...[
+                _alarmCard(l, lang, a),
+                const SizedBox(height: 10),
+              ],
+              if (svc.alarms.length > 1)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.clear_all, size: 18),
+                    label: Text(l.alarmDisarm,
+                        style: const TextStyle(fontSize: 12.5)),
+                    onPressed: () => ref.read(arrivalAlarmProvider).disarm(),
+                  ),
+                ),
+              const SizedBox(height: 8),
             ],
 
-            // ---- Form ----
-            if (!svc.isArmed) ...[
-              _sectionTitle(l.alarmTargetStation),
+            // ---- Add-alarm form ----
+            _sectionTitle(atMax
+                ? l.alarmMaxReached(ArrivalAlarmService.maxAlarms)
+                : l.alarmAddTitle),
+            if (!atMax) ...[
+              const SizedBox(height: 8),
               DropdownButtonFormField<Station>(
                 value: _station,
                 dropdownColor: const Color(0xFF101010),
@@ -236,6 +306,75 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
                 title: Text(l.alarmSoundOn,
                     style: const TextStyle(color: Colors.white)),
               ),
+              // v1.4.6: per-alarm ringtone + volume + live preview.
+              if (_sound) ...[
+                DropdownButtonFormField<String>(
+                  value: _ringtoneUri,
+                  dropdownColor: const Color(0xFF101010),
+                  decoration: InputDecoration(
+                    border: const OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.music_note,
+                        color: Colors.white54),
+                    labelText: l.alarmRingtone,
+                    labelStyle: TextStyle(color: Colors.grey.shade500),
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                        value: '',
+                        child: Text(l.alarmRingtoneDefault,
+                            style: const TextStyle(color: Colors.white))),
+                    ..._ringtones.map((r) => DropdownMenuItem(
+                          value: r.uri,
+                          child: Text(r.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white)),
+                        )),
+                  ],
+                  onChanged: (v) => setState(() => _ringtoneUri = v ?? ''),
+                ),
+                Row(children: [
+                  Text(l.alarmVolume,
+                      style: TextStyle(
+                          fontSize: 12.5, color: Colors.grey.shade400)),
+                  Expanded(
+                    child: Slider(
+                      value: _volume,
+                      min: 10,
+                      max: 100,
+                      divisions: 9,
+                      activeColor: CorridorPainter.neonGreen,
+                      label: '${_volume.round()}%',
+                      onChanged: (v) => setState(() => _volume = v),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 44,
+                    child: Text('${_volume.round()}%',
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            fontFamily: 'monospace',
+                            color: Colors.white70)),
+                  ),
+                ]),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: CorridorPainter.neonGreen,
+                      side: BorderSide(
+                          color:
+                              CorridorPainter.neonGreen.withValues(alpha: 0.6)),
+                    ),
+                    icon: const Icon(Icons.play_circle_outline, size: 18),
+                    label: Text(l.alarmTestSound),
+                    onPressed: () => ref
+                        .read(arrivalAlarmProvider)
+                        .testSound(_ringtoneUri, _volume.round()),
+                  ),
+                ),
+              ],
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 value: _sms,
@@ -307,13 +446,11 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
 
             if (_info != null) ...[
               const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF101010),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white24),
-                ),
+              LiquidGlassPanel(
+                radius: 12,
+                blur: 10,
+                tint: Colors.white,
+                shadows: const [],
                 child: Row(children: [
                   const Icon(Icons.notifications_active,
                       size: 18, color: CorridorPainter.neonGreen),
@@ -332,14 +469,13 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
               const SizedBox(height: 20),
               _sectionTitle(l.alarmLastEvent),
               const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF101010),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: CorridorPainter.neonRed.withValues(alpha: 0.4)),
-                ),
+              LiquidGlassPanel(
+                radius: 12,
+                blur: 10,
+                tint: const Color(0xFF2A0A0A),
+                shadows: const [],
+                border: Border.all(
+                    color: CorridorPainter.neonRed.withValues(alpha: 0.4)),
                 child: Text(
                   l.alarmFiredAt(
                       svc.lastEvent!.stationLabel,
@@ -358,44 +494,65 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
       style: const TextStyle(
           color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600));
 
-  Widget _armedCard(AppLocalizations l, String lang, ArrivalAlarmService svc) {
-    final cfg = svc.config!;
+  /// One armed alarm: glass card with the live distance, the per-alarm
+  /// settings summary (ringtone · volume · SMS) and a remove button.
+  Widget _alarmCard(AppLocalizations l, String lang, ArmedAlarm a) {
+    final cfg = a.config;
     final label = (lang == 'ar' && cfg.stationNameAr.isNotEmpty)
         ? cfg.stationNameAr
         : (cfg.stationNameFr.isNotEmpty
             ? cfg.stationNameFr
             : cfg.stationNameAr);
-    final d = svc.distanceM;
+    final d = a.distanceM;
     final inRange = d != null && d <= cfg.thresholdM;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0A140A),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-            color: CorridorPainter.neonGreen.withValues(alpha: 0.6), width: 1.2),
-      ),
+    final ringName = cfg.ringtoneUri.isEmpty
+        ? l.alarmRingtoneDefault
+        : _ringtoneTitle(cfg.ringtoneUri);
+    return LiquidGlassPanel(
+      radius: 14,
+      blur: 12,
+      tint: const Color(0xFF0A140A),
+      border: Border.all(
+          color: inRange
+              ? CorridorPainter.neonRed.withValues(alpha: 0.75)
+              : CorridorPainter.neonGreen.withValues(alpha: 0.6),
+          width: 1.2),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Icon(Icons.alarm_on, color: CorridorPainter.neonGreen),
+          Icon(
+              inRange
+                  ? Icons.notifications_active
+                  : Icons.alarm_on,
+              color: inRange
+                  ? CorridorPainter.neonRed
+                  : CorridorPainter.neonGreen,
+              size: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-                l.alarmArmedFor(label),
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                     color: CorridorPainter.neonGreen,
                     fontWeight: FontWeight.bold,
                     fontSize: 14.5)),
           ),
+          IconButton(
+            tooltip: l.alarmRemoveAlarm,
+            icon: const Icon(Icons.delete_outline,
+                size: 18, color: Colors.white54),
+            onPressed: () => ref.read(arrivalAlarmProvider).removeAlarm(a.id),
+          ),
         ]),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
           d == null
               ? l.alarmWaitingFix
               : l.alarmDistanceNow(
-                      d / 1000 < 0.1
-                          ? (d / 1000).toStringAsFixed(2)
-                          : (d / 1000).toStringAsFixed(1), label),
+                  d / 1000 < 0.1
+                      ? (d / 1000).toStringAsFixed(2)
+                      : (d / 1000).toStringAsFixed(1),
+                  label),
           style: TextStyle(
               color: inRange ? CorridorPainter.neonRed : Colors.white,
               fontSize: 16,
@@ -404,20 +561,20 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
         ),
         const SizedBox(height: 4),
         Text(
-            '${l.alarmTriggerDistance}: ${l.alarmThresholdShort(cfg.thresholdM.round())}'
-            '${cfg.smsEnabled ? ' · SMS → ${cfg.phone}' : ''}',
-            style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: CorridorPainter.neonRed,
-            side: BorderSide(
-                color: CorridorPainter.neonRed.withValues(alpha: 0.6)),
-          ),
-          icon: const Icon(Icons.alarm_off, size: 18),
-          label: Text(l.alarmDisarm),
-          onPressed: () => ref.read(arrivalAlarmProvider).disarm(),
+          '${_pkText(cfg.stationPkM)} · ${l.alarmTriggerDistance}: '
+          '${l.alarmThresholdShort(cfg.thresholdM.round())}',
+          style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
         ),
+        const SizedBox(height: 2),
+        Text(
+          cfg.soundEnabled
+              ? '${ringName.isEmpty ? l.alarmSoundOn : ringName} · ${cfg.volumePct}%'
+              : l.alarmSoundOff,
+          style: TextStyle(color: Colors.grey.shade500, fontSize: 11.5),
+        ),
+        if (cfg.smsEnabled)
+          Text('${l.alarmSmsOn} → ${cfg.phone}',
+              style: TextStyle(color: Colors.grey.shade500, fontSize: 11.5)),
       ]),
     );
   }

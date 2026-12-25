@@ -17,6 +17,8 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -28,14 +30,18 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
 /**
- * Native support for the arrival alarm (v1.3.0). Everything here is
- * defensive: a missing ringtone, a revoked permission or a device without a
- * vibrator must degrade ONE alarm capability, never crash the app.
+ * Native support for the arrival alarm (v1.3.0, extended v1.4.6). Everything
+ * here is defensive: a missing ringtone, a revoked permission or a device
+ * without a vibrator must degrade ONE alarm capability, never crash the app.
  *
  * Capabilities:
- *  - startRinger / stopRinger : loop the device ALARM sound on the alarm
- *    stream, vibrate, wake the screen and post a full-screen-intent
- *    notification so the alarm is visible even when the app is backgrounded.
+ *  - startRinger / stopRinger : loop the chosen alarm sound on the alarm
+ *    stream at the chosen volume, vibrate, wake the screen and post a
+ *    full-screen-intent notification so the alarm is visible even when the
+ *    app is backgrounded.
+ *  - testSound : 2.5 s ringtone preview (no vibration/notification) so the
+ *    user can audition a sound before arming.
+ *  - listRingtones : the device's alarm ringtones (title + content URI).
  *  - requestSmsPermission / hasSmsPermission : SEND_SMS runtime flow.
  *  - sendSms : direct send via SmsManager (multipart-aware, sent-status
  *    logged to Diagnostics).
@@ -55,18 +61,35 @@ object AlarmSupport {
     private var savedAlarmVolume = -1
     private var sentReceiverRegistered = false
 
+    // Ringtone preview (testSound) — separate from the alarm ringer so a
+    // preview can never cancel a firing alarm.
+    private var previewPlayer: MediaPlayer? = null
+    private var previewSavedVolume = -1
+    private val handler = Handler(Looper.getMainLooper())
+
     // ------------------------------------------------------------------ //
     //  Ringer                                                            //
     // ------------------------------------------------------------------ //
 
-    /** Starts the looping alarm sound + vibration + wake + notification. */
-    fun startRinger(activity: Activity, title: String, body: String): Boolean {
+    /**
+     * Starts the looping alarm sound + vibration + wake + notification.
+     * v1.4.6: [soundUri] selects the per-alarm ringtone (empty/null = device
+     * default alarm sound) and [volumePct] (10..100) the alarm-stream volume
+     * while ringing (the previous volume is restored by stopRinger).
+     */
+    fun startRinger(
+        activity: Activity,
+        title: String,
+        body: String,
+        soundUri: String? = null,
+        volumePct: Int = 100
+    ): Boolean {
         var ok = false
         try {
             wakeScreen(activity)
             bringToFront(activity)
             postAlarmNotification(activity, title.ifEmpty { "Rail PK Tracker" }, body)
-            ok = try { startSound(activity) } catch (t: Throwable) {
+            ok = try { startSound(activity, soundUri, volumePct) } catch (t: Throwable) {
                 Diagnostics.append(activity, "alarm", "sound failed: $t")
                 false
             }
@@ -119,9 +142,9 @@ object AlarmSupport {
         return ok
     }
 
-    private fun startSound(activity: Activity): Boolean {
+    private fun startSound(activity: Activity, soundUri: String? = null, volumePct: Int = 100): Boolean {
         if (player?.isPlaying == true) return true // already ringing
-        val uri = alarmSoundUri(activity) ?: return false
+        val uri = resolveSoundUri(activity, soundUri) ?: return false
         val mp = MediaPlayer()
         mp.setDataSource(activity, uri)
         mp.setAudioAttributes(
@@ -134,23 +157,37 @@ object AlarmSupport {
         mp.prepare()
         mp.start()
         player = mp
-        // Make sure the alarm is audible even if the user keeps the alarm
-        // stream low (restored by stopRinger).
+        // v1.4.6: honor the per-alarm volume (10..100 % of the alarm stream
+        // maximum). The pre-ring volume is restored by stopRinger.
         try {
             val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             if (am != null && savedAlarmVolume < 0) {
                 savedAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
-                am.setStreamVolume(
-                    AudioManager.STREAM_ALARM,
-                    am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0
-                )
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                val pct = volumePct.coerceIn(10, 100)
+                val target = (max * pct + 99) / 100 // ceil, min 1
+                am.setStreamVolume(AudioManager.STREAM_ALARM,
+                    target.coerceIn(1, max), 0)
+                Diagnostics.append(activity, "alarm",
+                    "alarm volume $pct% ($target/$max)")
             }
         } catch (_: Throwable) {
         }
         return true
     }
 
-    private fun alarmSoundUri(ctx: Context): Uri? {
+    /** Custom URI first (guarded), then the device default alarm sound. */
+    private fun resolveSoundUri(ctx: Context, custom: String?): Uri? {
+        if (!custom.isNullOrEmpty()) {
+            try {
+                val u = Uri.parse(custom)
+                ctx.contentResolver.openInputStream(u)?.close()
+                return u
+            } catch (t: Throwable) {
+                Diagnostics.append(ctx, "alarm",
+                    "custom ringtone unavailable, using default: $t")
+            }
+        }
         for (type in intArrayOf(
             RingtoneManager.TYPE_ALARM,
             RingtoneManager.TYPE_RINGTONE,
@@ -163,6 +200,93 @@ object AlarmSupport {
             }
         }
         return null
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Ringtone preview (v1.4.6)                                          //
+    // ------------------------------------------------------------------ //
+
+    /**
+     * Plays the chosen ringtone for ~2.5 s at the chosen volume (alarm
+     * stream, no vibration, no notification). Any running preview is stopped
+     * first. Fully guarded.
+     */
+    fun testSound(activity: Activity, soundUri: String, volumePct: Int): Boolean {
+        return try {
+            stopPreview()
+            val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return false
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            val pct = volumePct.coerceIn(10, 100)
+            val target = ((max * pct + 99) / 100).coerceIn(1, max)
+            previewSavedVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            am.setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
+            val uri = resolveSoundUri(activity, soundUri) ?: return false
+            val mp = MediaPlayer()
+            mp.setDataSource(activity, uri)
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            mp.setLooping(false)
+            mp.prepare()
+            mp.start()
+            previewPlayer = mp
+            // One-shot: hard-stop after 2.5 s and restore the user's volume.
+            handler.postDelayed({
+                stopPreview()
+                try {
+                    if (previewSavedVolume >= 0) {
+                        am.setStreamVolume(AudioManager.STREAM_ALARM, previewSavedVolume, 0)
+                    }
+                    previewSavedVolume = -1
+                } catch (_: Throwable) {}
+            }, 2500L)
+            true
+        } catch (t: Throwable) {
+            Diagnostics.append(activity, "alarm", "testSound failed: $t")
+            false
+        }
+    }
+
+    private fun stopPreview() {
+        try {
+            previewPlayer?.let { p ->
+                try {
+                    if (p.isPlaying) p.stop()
+                } catch (_: Throwable) {}
+                p.release()
+            }
+        } catch (_: Throwable) {}
+        previewPlayer = null
+    }
+
+    /**
+     * v1.4.6: the device's alarm ringtones (RingtoneManager, TYPE_ALARM).
+     * Returns [{title, uri}]; a failure degrades to an empty list and the
+     * UI falls back to the single "system default" option.
+     */
+    fun listRingtones(ctx: Context): List<Map<String, String>> {
+        val out = mutableListOf<Map<String, String>>()
+        try {
+            val rm = RingtoneManager(ctx)
+            rm.setType(RingtoneManager.TYPE_ALARM)
+            val cursor = rm.cursor
+            while (cursor.moveToNext() && out.size < 40) {
+                try {
+                    val title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: continue
+                    val uri = rm.getRingtoneUri(cursor.position).toString()
+                    if (uri.isNotEmpty()) out.add(mapOf("title" to title, "uri" to uri))
+                } catch (_: Throwable) {
+                }
+            }
+            cursor.close()
+        } catch (t: Throwable) {
+            Diagnostics.append(ctx, "alarm", "listRingtones failed: $t")
+        }
+        return out
     }
 
     private fun startVibration(ctx: Context) {
