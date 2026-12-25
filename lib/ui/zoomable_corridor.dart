@@ -906,30 +906,6 @@ class _NeedlePainter extends CustomPainter {
       old.rotation != rotation;
 }
 
-class _RoundBtn extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final Color iconColor;
-  final VoidCallback? onTap;
-
-  const _RoundBtn({
-    required this.icon,
-    required this.tooltip,
-    required this.iconColor,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return LiquidGlassIconButton(
-      icon: icon,
-      tooltip: tooltip,
-      iconColor: iconColor,
-      onTap: onTap,
-    );
-  }
-}
-
 /// Live pulse ripple around the current GPS dot (Google-Maps style): two
 /// expanding rings, 1600 ms cycle, driven by its own cheap AnimationController
 /// so the heavy corridor painter never repaints for the animation.
