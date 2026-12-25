@@ -491,6 +491,21 @@ object NetAssist {
                         }
                     } catch (_: Throwable) {}
                 }
+                // v1.4.8 FIX: Android 10 (API 29) has NO default
+                // implementations for these three callbacks — the framework
+                // defaults only exist from API 30. Relying on them compiled
+                // fine but crashed the MAIN thread with
+                // java.lang.AbstractMethodError:onProviderDisabled the
+                // moment a provider event arrived (e.g. location off at app
+                // open), killing the process before any UI could show —
+                // "the app doesn't open at all" on Android 10 devices
+                // (Redmi 7 / MIUI 12.5.3). Explicit empty overrides are
+                // required for API <= 29 compatibility.
+                override fun onProviderEnabled(provider: String) {}
+                override fun onProviderDisabled(provider: String) {}
+                override fun onStatusChanged(
+                    provider: String, status: Int, extras: android.os.Bundle?
+                ) {}
             }
             listener = li
             l.requestLocationUpdates(
