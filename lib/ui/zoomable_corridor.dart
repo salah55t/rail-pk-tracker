@@ -275,10 +275,9 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
 
   /// v1.4.6 precision compass pipeline (this app is Android-only, so the
   /// plugin's Android accuracy semantics apply):
-  ///  - `headingForCamera` is preferred over `heading`: the plugin computes
-  ///    it for exactly this use (map camera) and it stays correct in
-  ///    landscape / split-screen because it is compensated by the CURRENT
-  ///    display rotation, while `heading` is portrait-fixed;
+  ///  - flutter_compass 0.8.x exposes `heading` already compensated for the
+  ///    screen rotation by the Android plugin layer (the `headingForCamera`
+  ///    field only exists in newer plugin majors, so it is not used here);
   ///  - samples whose sensor accuracy is UNRELIABLE (0) are dropped and
   ///    light the calibration hint; LOW (1) keeps the hint on;
   ///  - an ADAPTIVE circular low-pass replaces the old fixed 0.25 alpha:
@@ -287,7 +286,7 @@ class _ZoomableCorridorViewState extends State<ZoomableCorridorView>
   ///    delta-adaptive heading filter;
   ///  - a 0.4° deadband stops camera rebuilds for sub-jitter changes.
   void _onCompass(CompassEvent e) {
-    final h = e.headingForCamera ?? e.heading;
+    final h = e.heading;
     if (h == null || h.isNaN) return;
     final acc = e.accuracy;
     if (acc != null && acc <= 0.0) {

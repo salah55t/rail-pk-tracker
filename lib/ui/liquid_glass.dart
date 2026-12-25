@@ -233,7 +233,6 @@ class _LiquidGlassIconButtonState extends State<LiquidGlassIconButton> {
                 width: widget.size,
                 height: widget.size,
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
