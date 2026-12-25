@@ -195,6 +195,8 @@
   "alarmVolume": "مستوى صوت الرنة",
   "alarmTestSound": "تجربة الصوت",
   "compassCalibrate": "دقة البوصلة منخفضة — حرّك الهاتف في شكل 8 لإعادة المعايرة",
+  "glassEffects": "مؤثرات الزجاج السائل",
+  "glassEffectsHint": "واجهة زجاجية ضبابية — أوقفها على الهواتف الضعيفة أو إذا كان التطبيق بطيئًا",
   "alarmSmsOn": "إرسال SMS عند الوصول",
   "alarmSmsPhone": "رقم هاتف المستلم",
   "alarmSmsMessage": "نص الرسالة",

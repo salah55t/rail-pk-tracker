@@ -195,6 +195,8 @@
   "alarmVolume": "Volume de la sonnerie",
   "alarmTestSound": "Tester le son",
   "compassCalibrate": "Précision de la boussole faible — bougez le téléphone en forme de 8",
+  "glassEffects": "Effets de verre liquide",
+  "glassEffectsHint": "Interface en verre dépoli — désactivez sur les téléphones faibles ou si l'application est lente",
   "alarmSmsOn": "Envoyer un SMS à l'arrivée",
   "alarmSmsPhone": "Numéro de téléphone du destinataire",
   "alarmSmsMessage": "Texte du message",

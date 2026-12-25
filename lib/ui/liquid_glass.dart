@@ -23,6 +23,25 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+/// Global glass-FX switch (v1.4.7): when false every glass host renders the
+/// same geometry with a plain translucent fill — NO BackdropFilter blur
+/// pass. Set once at boot from the persisted setting AND the crash-loop
+/// watchdog (main.dart) so a weak GPU can never keep the app from opening.
+/// Also toggled live from Settings for low-end devices.
+class LiquidGlassFX {
+  static bool enabled = true;
+}
+
+/// Frosted backdrop: wraps [child] in a BackdropFilter when the FX are on
+/// and [sigma] > 0, otherwise returns the child unchanged (no blur pass).
+Widget _frost(double sigma, Widget child) {
+  if (!LiquidGlassFX.enabled || sigma <= 0) return child;
+  return BackdropFilter(
+    filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+    child: child,
+  );
+}
+
 /// One reusable glass shape: frosted backdrop + tinted fill + rim light +
 /// specular top edge. The tint colors the glass ([CorridorPainter.neonGreen]
 /// for map chrome, red for the REC chip, amber for warnings...).
@@ -60,9 +79,9 @@ class LiquidGlassPanel extends StatelessWidget {
     final r = BorderRadius.circular(radius);
     final body = ClipRRect(
       borderRadius: r,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: _GlassFill(
+      child: _frost(
+        blur,
+        _GlassFill(
           radius: radius,
           tint: tint,
           fillOpacity: fillOpacity,
@@ -227,9 +246,9 @@ class _LiquidGlassIconButtonState extends State<LiquidGlassIconButton> {
           opacity: widget.onTap == null ? 0.45 : 1.0,
           duration: const Duration(milliseconds: 110),
           child: ClipOval(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-              child: Container(
+            child: _frost(
+              10,
+              Container(
                 width: widget.size,
                 height: widget.size,
                 decoration: BoxDecoration(
@@ -300,9 +319,9 @@ class LiquidGlassPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final body = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: _GlassFill(
+      child: _frost(
+        12,
+        _GlassFill(
           radius: radius,
           tint: tint,
           fillOpacity: 1.0,
@@ -327,9 +346,9 @@ class LiquidGlassSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.vertical(top: Radius.circular(topRadius)),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: _GlassFill(
+      child: _frost(
+        20,
+        _GlassFill(
           radius: topRadius,
           tint: const Color(0xFF0A0F0A),
           fillOpacity: 1.0,
@@ -366,9 +385,9 @@ class LiquidGlassDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: _GlassFill(
+      child: _frost(
+        18,
+        _GlassFill(
           radius: radius,
           tint: tint,
           fillOpacity: 1.0,

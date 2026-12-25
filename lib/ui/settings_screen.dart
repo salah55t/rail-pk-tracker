@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/providers.dart';
 import '../services/settings_service.dart';
 import '../services/tracking_service_control.dart';
+import 'liquid_glass.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -162,6 +163,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               await settingsSvc.update(current.copyWith(languageCode: sel.first));
             },
           ),
+          const SizedBox(height: 24),
+          // v1.4.7: liquid-glass FX toggle (weak-GPU rescue / battery). The
+          // switch applies LIVE: every glass widget reads LiquidGlassFX
+          // at build, so the corridor screen re-renders without frost.
+          Text(l.glassEffects, style: const TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          Row(children: [
+            Expanded(
+              child: Text(l.glassEffectsHint,
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+            ),
+            Switch(
+              value: current.glassEffects,
+              onChanged: (v) {
+                LiquidGlassFX.enabled = v;
+                settingsSvc.update(current.copyWith(glassEffects: v));
+              },
+            ),
+          ]),
           const SizedBox(height: 24),
           Text(l.corridorInfo, style: const TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),

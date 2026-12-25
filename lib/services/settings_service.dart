@@ -18,6 +18,11 @@ class AppSettings {
   final String? watchingSessionId;
   final bool backgroundTrackingEnabled;
 
+  /// v1.4.7: liquid-glass UI effects (frosted BackdropFilter layers). OFF
+  /// removes every blur pass (weak-GPU rescue / battery saving); the
+  /// geometry stays identical, just without the frost.
+  final bool glassEffects;
+
   const AppSettings({
     this.broadcastIntervalSec = 20,
     this.pkOffsetM = 0,
@@ -28,6 +33,7 @@ class AppSettings {
     this.ownSessionId,
     this.watchingSessionId,
     this.backgroundTrackingEnabled = false,
+    this.glassEffects = true,
   });
 
   AppSettings copyWith({
@@ -40,6 +46,7 @@ class AppSettings {
     String? Function()? ownSessionId,
     String? Function()? watchingSessionId,
     bool? backgroundTrackingEnabled,
+    bool? glassEffects,
   }) =>
       AppSettings(
         broadcastIntervalSec:
@@ -54,6 +61,7 @@ class AppSettings {
             watchingSessionId != null ? watchingSessionId() : this.watchingSessionId,
         backgroundTrackingEnabled:
             backgroundTrackingEnabled ?? this.backgroundTrackingEnabled,
+        glassEffects: glassEffects ?? this.glassEffects,
       );
 }
 
@@ -68,6 +76,7 @@ class SettingsService extends ChangeNotifier {
   static const _kOwnSession = 'own_session_id';
   static const _kWatch = 'watching_session_id';
   static const _kBg = 'background_tracking_enabled';
+  static const _kGlass = 'glass_effects';
 
   SharedPreferences? _prefs;
   AppSettings _current = const AppSettings();
@@ -90,6 +99,7 @@ class SettingsService extends ChangeNotifier {
       ownSessionId: p.getString(_kOwnSession),
       watchingSessionId: p.getString(_kWatch),
       backgroundTrackingEnabled: p.getBool(_kBg) ?? false,
+      glassEffects: p.getBool(_kGlass) ?? true,
     );
     notifyListeners();
   }
@@ -124,6 +134,7 @@ class SettingsService extends ChangeNotifier {
         await p.setString(_kWatch, next.watchingSessionId!);
       }
       await p.setBool(_kBg, next.backgroundTrackingEnabled);
+      await p.setBool(_kGlass, next.glassEffects);
     }
     notifyListeners();
   }
