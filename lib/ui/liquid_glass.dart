@@ -549,11 +549,17 @@ class _GlassDropdownMenu<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // CompositedTransformFollower takes physical Alignment only — resolve
+    // the directional "start" anchor manually so the menu aligns to the
+    // field's leading edge in both LTR and RTL (Arabic) layouts.
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final targetAnchor = rtl ? Alignment.bottomRight : Alignment.bottomLeft;
+    final followerAnchor = rtl ? Alignment.topRight : Alignment.topLeft;
     return Stack(children: [
       CompositedTransformFollower(
         link: link,
-        targetAnchor: AlignmentDirectional.bottomStart,
-        followerAnchor: AlignmentDirectional.topStart,
+        targetAnchor: targetAnchor,
+        followerAnchor: followerAnchor,
         offset: const Offset(0, 6),
         showWhenUnlinked: false,
         child: Material(
