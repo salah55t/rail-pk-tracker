@@ -510,21 +510,25 @@ class _GlassDropdownState<T> extends State<GlassDropdown<T>> {
         border: Border.all(
             color: Colors.white.withValues(alpha: _open ? 0.45 : 0.20),
             width: 1),
-        child: SizedBox(
-          width: double.infinity,
-          child: Row(children: [
-            if (widget.prefixIcon != null) ...[
-              Icon(widget.prefixIcon, size: 18, color: Colors.white54),
-              const SizedBox(width: 10),
-            ],
-            Expanded(child: label),
-            AnimatedRotation(
-              turns: _open ? 0.5 : 0,
-              duration: const Duration(milliseconds: 160),
-              child: const Icon(Icons.keyboard_arrow_down,
-                  size: 22, color: Color(0xFF00E676)),
-            ),
-          ]),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _openMenu,
+          child: SizedBox(
+            width: double.infinity,
+            child: Row(children: [
+              if (widget.prefixIcon != null) ...[
+                Icon(widget.prefixIcon, size: 18, color: Colors.white54),
+                const SizedBox(width: 10),
+              ],
+              Expanded(child: label),
+              AnimatedRotation(
+                turns: _open ? 0.5 : 0,
+                duration: const Duration(milliseconds: 160),
+                child: const Icon(Icons.keyboard_arrow_down,
+                    size: 22, color: Color(0xFF00E676)),
+              ),
+            ]),
+          ),
         ),
       ),
     );
