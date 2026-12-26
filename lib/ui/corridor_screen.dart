@@ -66,6 +66,11 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   /// right edge — tap again to fold it back up.
   bool _stripOpen = false;
 
+  /// v1.4.9: the trip-info panel starts COLLAPSED to a one-line glass pill
+  /// (next station · ETA) so the map stays clear; tapping the pill unfolds
+  /// the full current/next/ETA card, tapping the card folds it back.
+  bool _stationPanelOpen = false;
+
   /// v1.4.4: bundled Firebase config, loaded once — lets the HUD sync line
   /// tell "keys really missing" apart from "pairing code missing".
   FirebaseConfig? _fbCfg;
@@ -614,16 +619,15 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
             child: _recordingChip(recorder),
           ),
         ),
-        // Layer 3 — TOP-LEFT station panel: current station, next station
-        // and the estimated time of arrival to it (moved to the top of the
-        // left edge per user request so it never covers the logo).
+        // Layer 3 — TOP-LEFT trip info (v1.4.9): COLLAPSED by default to a
+        // small glass pill (next station · ETA) so the map keeps almost its
+        // whole surface visible and interactive; tap unfolds the full
+        // current/next/ETA card, tap again folds it back.
         Align(
           alignment: Alignment.topLeft,
           child: Padding(
             padding: const EdgeInsets.only(left: 8, top: 8),
-            child: IgnorePointer(
-              child: _stationPanel(corridor, snap, gps, l),
-            ),
+            child: _tripInfo(corridor, snap, gps, l),
           ),
         ),
       ],
@@ -631,24 +635,25 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
   }
 
   /// Faded app logo in the middle of the corridor view: the red neon train
-  /// roundel (assets/app_logo.png — the same artwork as the launcher icon),
-  /// dimmed so it reads as a watermark, with a soft red halo behind it.
+  /// roundel (assets/app_logo.png — the same artwork as the launcher icon).
+  /// v1.4.9: dimmed further (0.50 → 0.22 opacity, smaller halo) so the
+  /// watermark never fights with the live map content for attention.
   Widget _logoWatermark() {
     final red = CorridorPainter.neonRed;
     return Opacity(
-      opacity: 0.50,
+      opacity: 0.22,
       child: Container(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(
-                color: red.withValues(alpha: 0.20),
-                blurRadius: 80,
-                spreadRadius: 14),
+                color: red.withValues(alpha: 0.10),
+                blurRadius: 60,
+                spreadRadius: 4),
           ],
         ),
         child: Image.asset('assets/app_logo.png',
-            width: 180, height: 180, fit: BoxFit.contain),
+            width: 150, height: 150, fit: BoxFit.contain),
       ),
     );
   }
@@ -681,48 +686,119 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
     );
   }
 
-  /// LEFT panel: current station / next station / estimated arrival time.
-  /// Display-only (wrapped in IgnorePointer by the caller) so pinch-zoom
-  /// and pan gestures pass through to the corridor canvas beneath it.
-  Widget _stationPanel(CorridorData corridor, Map<String, dynamic>? snap,
+  // ------------------------------------------------------------------
+  // v1.4.9 — collapsible trip info (top-left over the map)
+  //
+  // The old always-open panel covered a big chunk of the map; it now
+  // starts collapsed to a one-line glass pill (next station · ETA, or the
+  // GPS waiting state) and unfolds on tap to the full current/next/ETA
+  // card. Tapping the card (anywhere on it) folds it back. The collapsed
+  // pill is the only tap target over the map — everything else passes
+  // gestures through to the corridor canvas.
+  // ------------------------------------------------------------------
+
+  /// Direction-aware next station + its ETA/distance string, shared by the
+  /// collapsed pill and the expanded card.
+  (Station?, String) _nextAndEta(CorridorData corridor,
+      Map<String, dynamic>? snap, AppLocalizations l) {
+    final pk = (snap?['pk_m'] as num?)?.toDouble();
+    Station? next;
+    String eta = '–';
+    if (snap != null && pk != null) {
+      final westbound =
+          (snap['direction'] as String? ?? 'stopped') == 'westbound';
+      next = westbound
+          ? corridor.firstStationBefore(pk)
+          : corridor.nextStationAfter(pk);
+      if (next != null) {
+        final speedKmh = ((snap['speed_kmh'] as num?) ?? 0).toDouble();
+        final distKm = ((next.pkM - pk).abs()) / 1000.0;
+        final distStr = distKm < 0.1
+            ? distKm.toStringAsFixed(2)
+            : distKm.toStringAsFixed(1);
+        if (speedKmh > 2) {
+          final min = distKm / speedKmh * 60;
+          eta = min < 60
+              ? l.etaMinutes(min.round())
+              : l.etaHoursMinutes(min ~/ 60, (min % 60).round());
+        } else {
+          eta = l.distanceToNext(distStr);
+        }
+      }
+    }
+    return (next, eta);
+  }
+
+  /// Localized station name (Arabic name when available).
+  String _stName(Station? s) {
+    if (s == null) return AppLocalizations.of(context)!.dataUnknown;
+    final ar = Localizations.localeOf(context).languageCode == 'ar';
+    return ar ? (s.nameAr.isNotEmpty ? s.nameAr : s.name) : s.name;
+  }
+
+  /// Animated switch between the collapsed pill and the expanded card.
+  Widget _tripInfo(CorridorData corridor, Map<String, dynamic>? snap,
+      _GpsVisual gps, AppLocalizations l) {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: AlignmentDirectional.topStart,
+      child: _stationPanelOpen
+          ? _tripCard(corridor, snap, gps, l)
+          : _tripPill(corridor, snap, gps, l),
+    );
+  }
+
+  /// Collapsed: one glass line — next station · ETA (or the GPS waiting
+  /// state). Tap to unfold the full card.
+  Widget _tripPill(CorridorData corridor, Map<String, dynamic>? snap,
+      _GpsVisual gps, AppLocalizations l) {
+    final red = CorridorPainter.neonRed;
+    String text;
+    Color textColor;
+    if (!gps.hasFix) {
+      text = l.waitingGps;
+      textColor = Colors.grey.shade400;
+    } else {
+      final (next, eta) = _nextAndEta(corridor, snap, l);
+      text = '${l.nextStation}: ${_stName(next)} · $eta';
+      textColor = Colors.white;
+    }
+    return LiquidGlassPill(
+      tint: const Color(0xFF2A0A0A),
+      radius: 16,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      onTap: () => setState(() => _stationPanelOpen = true),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 230),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.flag_outlined, size: 14, color: red),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: textColor)),
+          ),
+          const SizedBox(width: 4),
+          const Icon(Icons.expand_more, size: 15, color: Colors.white38),
+        ]),
+      ),
+    );
+  }
+
+  /// Expanded: the full current/next/ETA card. Tapping it anywhere folds
+  /// it back to the pill.
+  Widget _tripCard(CorridorData corridor, Map<String, dynamic>? snap,
       _GpsVisual gps, AppLocalizations l) {
     final red = CorridorPainter.neonRed;
     final hasFix = gps.hasFix;
     final pk = (snap?['pk_m'] as num?)?.toDouble();
-    Station? cur;
-    Station? next;
-    if (hasFix && pk != null) {
-      cur = _nearestStation(corridor, pk);
-      // Direction-aware "next": eastbound → first station ahead at higher
-      // PK, westbound (towards Réghaïa) → first station behind at lower PK.
-      final westbound = (snap?['direction'] as String? ?? 'stopped') == 'westbound';
-      next = westbound
-          ? corridor.firstStationBefore(pk)
-          : corridor.nextStationAfter(pk);
-    }
-    final speedKmh =
-        hasFix ? ((snap?['speed_kmh'] as num?) ?? 0).toDouble() : 0.0;
-    String eta = '–';
-    if (hasFix && pk != null && next != null) {
-      final distKm = ((next.pkM - pk).abs()) / 1000.0;
-      final distStr = distKm < 0.1
-          ? distKm.toStringAsFixed(2)
-          : distKm.toStringAsFixed(1);
-      if (speedKmh > 2) {
-        final min = distKm / speedKmh * 60;
-        eta = min < 60
-            ? l.etaMinutes(min.round())
-            : l.etaHoursMinutes(min ~/ 60, (min % 60).round());
-      } else {
-        eta = l.distanceToNext(distStr);
-      }
-    }
-    String nm(Station? s) {
-      if (s == null) return l.dataUnknown;
-      final ar = Localizations.localeOf(context).languageCode == 'ar';
-      return ar ? (s.nameAr.isNotEmpty ? s.nameAr : s.name) : s.name;
-    }
-
+    final cur = hasFix && pk != null ? _nearestStation(corridor, pk) : null;
+    final (next, eta) = _nextAndEta(corridor, snap, l);
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 200),
       // v1.4.6: liquid glass — the station panel frosts the map behind it.
@@ -730,21 +806,28 @@ class _CorridorScreenState extends ConsumerState<CorridorScreen> {
         radius: 12,
         blur: 12,
         tint: const Color(0xFF2A0A0A),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         border: Border.all(color: red.withValues(alpha: 0.45), width: 1),
         shadows: [
           BoxShadow(color: red.withValues(alpha: 0.22), blurRadius: 18),
         ],
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _panelRow(l.currentStation, nm(cur), Colors.white),
-            const SizedBox(height: 8),
-            _panelRow(l.nextStation, nm(next), CorridorPainter.neonGreen),
-            const SizedBox(height: 8),
-            _panelRow(l.etaEstimate, eta, red),
-          ],
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _stationPanelOpen = false),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.expand_less, size: 16, color: Colors.white38),
+              const SizedBox(height: 2),
+              _panelRow(l.currentStation, _stName(cur), Colors.white),
+              const SizedBox(height: 8),
+              _panelRow(
+                  l.nextStation, _stName(next), CorridorPainter.neonGreen),
+              const SizedBox(height: 8),
+              _panelRow(l.etaEstimate, eta, red),
+            ],
+          ),
         ),
       ),
     );

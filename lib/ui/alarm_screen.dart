@@ -252,18 +252,13 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
                 : l.alarmAddTitle),
             if (!atMax) ...[
               const SizedBox(height: 8),
-              DropdownButtonFormField<Station>(
+              // v1.4.9: liquid-glass dropdown (frosted field + frosted menu).
+              GlassDropdown<Station>(
                 value: _station,
-                dropdownColor: const Color(0xFF101010),
-                decoration: InputDecoration(
-                  border: const OutlineInputBorder(),
-                  prefixIcon:
-                      const Icon(Icons.train, color: Colors.white54),
-                  hintText: l.alarmNeedStation,
-                  hintStyle: TextStyle(color: Colors.grey.shade600),
-                ),
+                prefixIcon: Icons.train,
+                hint: l.alarmNeedStation,
                 items: stations
-                    .map((s) => DropdownMenuItem(
+                    .map((s) => GlassDropdownItem(
                           value: s,
                           child: Text(
                               '${_stationLabel(s, lang)}  ·  ${_pkText(s.pkM)}',
@@ -308,22 +303,16 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
               ),
               // v1.4.6: per-alarm ringtone + volume + live preview.
               if (_sound) ...[
-                DropdownButtonFormField<String>(
+                // v1.4.9: liquid-glass dropdown (frosted field + frosted menu).
+                GlassDropdown<String>(
                   value: _ringtoneUri,
-                  dropdownColor: const Color(0xFF101010),
-                  decoration: InputDecoration(
-                    border: const OutlineInputBorder(),
-                    prefixIcon: const Icon(Icons.music_note,
-                        color: Colors.white54),
-                    labelText: l.alarmRingtone,
-                    labelStyle: TextStyle(color: Colors.grey.shade500),
-                  ),
+                  prefixIcon: Icons.music_note,
                   items: [
-                    DropdownMenuItem(
+                    GlassDropdownItem(
                         value: '',
                         child: Text(l.alarmRingtoneDefault,
                             style: const TextStyle(color: Colors.white))),
-                    ..._ringtones.map((r) => DropdownMenuItem(
+                    ..._ringtones.map((r) => GlassDropdownItem(
                           value: r.uri,
                           child: Text(r.title,
                               maxLines: 1,

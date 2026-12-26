@@ -402,3 +402,197 @@ class LiquidGlassDialog extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// v1.4.9 — glass dropdown
+//
+// Every dropdown in the app gets the liquid-glass treatment:
+//   closed  → a frosted glass bar (LiquidGlassPanel) with the selected
+//             value and a rotating chevron;
+//   open    → a real frosted menu (BackdropFilter over a soft dim barrier)
+//             anchored to the field via a LayerLink, popping as its own
+//             route so the Android back button and outside taps both
+//             dismiss it cleanly.
+// Pure Flutter, RTL/LTR aware (AlignmentDirectional anchors), no new
+// packages. Long lists scroll inside a max-height window.
+// ---------------------------------------------------------------------------
+
+/// One selectable row of a [GlassDropdown].
+class GlassDropdownItem<T> {
+  const GlassDropdownItem({required this.value, required this.child});
+  final T value;
+  final Widget child;
+}
+
+/// Internal pop-result wrapper: distinguishes "user picked X" from "menu
+/// dismissed without a pick" (outside tap / back button → null result).
+class _GlassDropdownPicked<T> {
+  const _GlassDropdownPicked(this.value);
+  final T value;
+}
+
+class GlassDropdown<T> extends StatefulWidget {
+  const GlassDropdown({
+    super.key,
+    required this.items,
+    required this.onChanged,
+    this.value,
+    this.prefixIcon,
+    this.hint,
+  });
+
+  final List<GlassDropdownItem<T>> items;
+  final ValueChanged<T?> onChanged;
+  final T? value;
+  final IconData? prefixIcon;
+  final String? hint;
+
+  @override
+  State<GlassDropdown<T>> createState() => _GlassDropdownState<T>();
+}
+
+class _GlassDropdownState<T> extends State<GlassDropdown<T>> {
+  final LayerLink _link = LayerLink();
+  bool _open = false;
+
+  void _openMenu() {
+    if (_open) return;
+    _open = true;
+    if (mounted) setState(() {});
+    // Field width — the menu matches the field it belongs to.
+    final box = context.findRenderObject() as RenderBox?;
+    final width = box?.size.width ?? 240.0;
+    Navigator.of(context, rootNavigator: true)
+        .push<Object?>(PageRouteBuilder<Object?>(
+      opaque: false,
+      barrierDismissible: true,
+      barrierColor: Colors.black38,
+      barrierLabel: 'glass-dropdown-dismiss',
+      transitionDuration: const Duration(milliseconds: 150),
+      reverseTransitionDuration: const Duration(milliseconds: 120),
+      pageBuilder: (ctx, anim, __) => FadeTransition(
+        opacity: anim,
+        child: _GlassDropdownMenu<T>(
+          link: _link,
+          width: width,
+          items: widget.items,
+          value: widget.value,
+          onSelect: (v) => Navigator.of(ctx).pop(_GlassDropdownPicked<T>(v)),
+        ),
+      ),
+    )).whenComplete(() {
+      // Every pop path (selection, outside tap, back button) resets the
+      // chevron; the picked value is forwarded below when present.
+      _open = false;
+      if (mounted) setState(() {});
+    }).then((result) {
+      if (result is _GlassDropdownPicked<T>) widget.onChanged(result.value);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final idx = widget.items.indexWhere((it) => it.value == widget.value);
+    final Widget label = idx >= 0
+        ? widget.items[idx].child
+        : Text(widget.hint ?? '',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: Colors.grey.shade500, fontSize: 14));
+    return CompositedTransformTarget(
+      link: _link,
+      child: LiquidGlassPanel(
+        radius: 12,
+        blur: 12,
+        tint: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        shadows: const [],
+        border: Border.all(
+            color: Colors.white.withValues(alpha: _open ? 0.45 : 0.20),
+            width: 1),
+        child: SizedBox(
+          width: double.infinity,
+          child: Row(children: [
+            if (widget.prefixIcon != null) ...[
+              Icon(widget.prefixIcon, size: 18, color: Colors.white54),
+              const SizedBox(width: 10),
+            ],
+            Expanded(child: label),
+            AnimatedRotation(
+              turns: _open ? 0.5 : 0,
+              duration: const Duration(milliseconds: 160),
+              child: const Icon(Icons.keyboard_arrow_down,
+                  size: 22, color: Color(0xFF00E676)),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// The open menu route page: a frosted glass list anchored under the field.
+class _GlassDropdownMenu<T> extends StatelessWidget {
+  const _GlassDropdownMenu({
+    required this.link,
+    required this.width,
+    required this.items,
+    required this.value,
+    required this.onSelect,
+  });
+
+  final LayerLink link;
+  final double width;
+  final List<GlassDropdownItem<T>> items;
+  final T? value;
+  final void Function(T) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(children: [
+      CompositedTransformFollower(
+        link: link,
+        targetAnchor: AlignmentDirectional.bottomStart,
+        followerAnchor: AlignmentDirectional.topStart,
+        offset: const Offset(0, 6),
+        showWhenUnlinked: false,
+        child: Material(
+          type: MaterialType.transparency,
+          child: LiquidGlassPanel(
+            radius: 14,
+            blur: 18,
+            tint: const Color(0xFF0A0F0A),
+            shadows: const [],
+            padding: EdgeInsets.zero,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  minWidth: width < 220 ? 220 : width, maxHeight: 286),
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                itemCount: items.length,
+                itemBuilder: (ctx, i) {
+                  final it = items[i];
+                  final sel = it.value == value;
+                  return InkWell(
+                    onTap: () => onSelect(it.value),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 11),
+                      child: Row(children: [
+                        Expanded(child: it.child),
+                        if (sel)
+                          const Icon(Icons.check_rounded,
+                              size: 18, color: Color(0xFF00E676)),
+                      ]),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
